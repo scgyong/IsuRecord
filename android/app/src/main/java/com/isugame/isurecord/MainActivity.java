@@ -198,7 +198,13 @@ public class MainActivity extends Activity {
         for (int seat = 0; seat < winds.length; seat++) {
             winds[seat] = WINDS[(seat - east + WINDS.length) % WINDS.length];
         }
-        scoreScanDialog = new ScoreScanDialog(this, winds, scores, deposit, false);
+        scoreScanDialog = new ScoreScanDialog(this, winds, scores, deposit, false, (readings, scanDeposit) -> {
+            for (int seat = 0; seat < readings.length; seat++) {
+                if (readings[seat] != null) scores[seat] = readings[seat];
+            }
+            deposit = scanDeposit;
+            render();
+        });
         scoreScanDialog.setOnDismissListener(dialog -> scoreScanDialog = null);
         scoreScanDialog.show();
     }
@@ -227,6 +233,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (scoreScanDialog != null) scoreScanDialog.resumeCapture();
         directoryWorker.submit(() -> {
             directory.refreshRecent();
             JSONObject latest = directory.latestSeats();
@@ -237,6 +244,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onStop() {
         if (picker != null) picker.dismiss();
+        if (scoreScanDialog != null) scoreScanDialog.suspendCapture();
         super.onStop();
     }
 
@@ -252,6 +260,9 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == ScoreScanDialog.CAMERA_REQUEST && scoreScanDialog != null) {
+            scoreScanDialog.cameraPermissionResult(results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED);
+        }
         if (requestCode == PlayerExtrasDialog.MICROPHONE_REQUEST && extrasDialog != null && extrasDialog.isShowing()) {
             extrasDialog.resumeVoiceAfterPermission(results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED);
         }
@@ -325,6 +336,9 @@ public class MainActivity extends Activity {
         registerButton = control(registerLabel, registerLabel);
         registerButton.setOnClickListener(view -> register());
         summary.addView(registerButton, -1, dp(48));
+        if (liveRegistration && !PlayerDirectory.NETWORK_ENABLED) {
+            summary.addView(label("카메라 테스트 중에는 실제등록이 꺼져 있어요.", 13, false));
+        }
         updateScores();
     }
 
@@ -549,7 +563,8 @@ public class MainActivity extends Activity {
     }
 
     private boolean canRegister() {
-        return pendingRegistration == null && wheelSeat < 0 && Integer.valueOf(REQUIRED_TOTAL).equals(total(false))
+        return pendingRegistration == null && wheelSeat < 0
+                && (!liveRegistration || PlayerDirectory.NETWORK_ENABLED) && Integer.valueOf(REQUIRED_TOTAL).equals(total(false))
                 && !Arrays.stream(scores).allMatch(Integer.valueOf(STARTING_SCORE)::equals);
     }
 

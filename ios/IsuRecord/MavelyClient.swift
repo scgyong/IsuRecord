@@ -2,6 +2,7 @@ import Foundation
 
 actor MavelyClient {
     static let shared = MavelyClient()
+    static let networkEnabled = true
 
     struct Member: Decodable, Identifiable {
         let id: Int
@@ -238,6 +239,7 @@ actor MavelyClient {
     }
 
     private func loggedData(for request: URLRequest) async throws -> (Data, URLResponse) {
+        guard Self.networkEnabled else { throw URLError(.notConnectedToInternet) }
         let method = request.httpMethod ?? "GET"
         let path = request.url?.path ?? "/"
         let keys = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?

@@ -24,6 +24,7 @@ import java.util.Locale;
 import java.util.Set;
 
 final class PlayerDirectory {
+    static final boolean NETWORK_ENABLED = true;
     private static final String API = "https://mavely-da8c3a6d88f9.herokuapp.com";
     private static final String TAG = "Mavely";
     private static final String INITIALS = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
@@ -49,6 +50,7 @@ final class PlayerDirectory {
 
     void refresh() {
         refreshRecent();
+        if (!NETWORK_ENABLED) return;
 
         if (expired("members", 30)) {
             try {
@@ -73,6 +75,7 @@ final class PlayerDirectory {
 
     void refreshRecent() {
         registrations.reconcile(new JSONArray());
+        if (!NETWORK_ENABLED) return;
         if (expired("recent", 10)) {
             try {
                 JSONArray rows = new JSONObject(get(gamePath(5, null))).getJSONArray("results");
@@ -189,6 +192,7 @@ final class PlayerDirectory {
     }
 
     private static String request(String path, JSONObject body) throws IOException {
+        if (!NETWORK_ENABLED) throw new IOException("Mavely disabled during camera testing");
         String route = path.split("\\?", 2)[0];
         String method = body == null ? "GET" : "POST";
         Log.d(TAG, "요청 " + method + " " + route);

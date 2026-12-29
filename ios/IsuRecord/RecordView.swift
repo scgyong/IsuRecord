@@ -49,7 +49,7 @@ struct RecordView: View {
             .task(id: scenePhase) {
                 guard scenePhase == .active, let client else { return }
                 await client.reconcileRecentRegistrations()
-                guard let games = try? await client.fetchRecentGames() else { return }
+                guard MavelyClient.networkEnabled, let games = try? await client.fetchRecentGames() else { return }
                 await client.reconcileRecentRegistrations(with: games)
                 guard let game = games.first,
                       !Task.isCancelled, !isRegistering else { return }
@@ -91,7 +91,12 @@ struct RecordView: View {
                 }
             }
             .fullScreenCover(isPresented: $scoreScanOpen) {
-                ScoreScanView(draft: draft)
+                ScoreScanView(draft: draft) { scores, deposit in
+                    for seat in draft.players.indices {
+                        if let score = scores[seat] { draft.players[seat].score = score }
+                    }
+                    draft.deposit = deposit
+                }
             }
             .alert(item: $registrationNotice) { notice in
                 Alert(title: Text(notice.title), message: Text(notice.message))
@@ -213,11 +218,17 @@ struct RecordView: View {
             }
             .buttonStyle(.borderedProminent)
             .disabled(!canRegister)
+            if liveRegistration && !MavelyClient.networkEnabled {
+                Text("카메라 테스트 중에는 실제등록이 꺼져 있어요.")
+                    .font(.footnote)
+                    .foregroundStyle(Color.black)
+            }
         }
     }
 
     private var canRegister: Bool {
         client != nil && !isRegistering && wheelSeat == nil
+            && (!liveRegistration || MavelyClient.networkEnabled)
             && !draft.hasOnlyStartingScores && draft.total == GameDraft.requiredTotal
     }
 
