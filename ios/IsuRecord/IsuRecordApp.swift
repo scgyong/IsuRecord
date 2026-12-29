@@ -31,40 +31,15 @@ private struct RecordView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 12) {
-                    card(2)
-                    HStack(spacing: 12) {
-                        card(3)
-                        card(1)
-                    }
-                    card(0)
-
-                    Divider().padding(.top, 8)
-                    LabeledContent("점수 합계") {
-                        Text(total.map { $0.formatted() } ?? "—")
-                    }
-                    HStack {
-                        Text("공탁금")
-                        Spacer()
-                        Button { deposit -= 1_000 } label: {
-                            Image(systemName: "minus")
-                        }
-                        .accessibilityLabel("공탁금 1,000점 빼기")
-                        .disabled(deposit == 0)
-                        Text(deposit.formatted()).monospacedDigit()
-                        Button { deposit += 1_000 } label: {
-                            Image(systemName: "plus")
-                        }
-                        .accessibilityLabel("공탁금 1,000점 더하기")
-                    }
-                    .buttonStyle(.bordered)
+            GeometryReader { geometry in
+                if geometry.size.width > geometry.size.height && geometry.size.width >= 600 {
+                    landscapeLayout(size: geometry.size)
+                } else {
+                    portraitLayout
                 }
-                .frame(maxWidth: 460)
-                .padding()
-                .frame(maxWidth: .infinity)
             }
             .navigationTitle("새 대국")
+            .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: Binding(
                 get: { editing != nil },
                 set: { if !$0 { editing = nil } }
@@ -90,6 +65,93 @@ private struct RecordView: View {
                     }
                 }
             }
+        }
+    }
+
+    private var portraitLayout: some View {
+        GeometryReader { geometry in
+            ScrollView {
+                seatRows(availableHeight: geometry.size.height - 32)
+                    .frame(maxWidth: 460)
+                    .padding(16)
+                    .frame(maxWidth: .infinity)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            scoreSummary
+                .frame(maxWidth: 460)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+                .frame(maxWidth: .infinity)
+                .background(.background)
+        }
+    }
+
+    private func landscapeLayout(size: CGSize) -> some View {
+        let summaryWidth = (size.width - 56) * 0.34
+
+        return ScrollView {
+            HStack(spacing: 24) {
+                seatRows(availableHeight: size.height - 24)
+                    .frame(maxWidth: .infinity)
+                    .layoutPriority(1)
+                scoreSummary
+                    .frame(width: summaryWidth)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
+    private func seatRows(availableHeight: CGFloat) -> some View {
+        let spacing: CGFloat = 8
+        let rowHeight = max(72, (availableHeight - 2 * spacing) / 3)
+
+        let columnSpacing: CGFloat = 12
+
+        return GeometryReader { geometry in
+            let cardWidth = min(224, max(0, (geometry.size.width - columnSpacing) / 2))
+
+            VStack(spacing: spacing) {
+                card(2)
+                    .frame(width: cardWidth, height: rowHeight)
+                HStack(spacing: columnSpacing) {
+                    card(3)
+                        .frame(width: cardWidth, height: rowHeight)
+                    card(1)
+                        .frame(width: cardWidth, height: rowHeight)
+                }
+                card(0)
+                    .frame(width: cardWidth, height: rowHeight)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .frame(height: 3 * rowHeight + 2 * spacing)
+    }
+
+    private var scoreSummary: some View {
+        VStack(spacing: 12) {
+            Divider().padding(.top, 8)
+            LabeledContent("점수 합계") {
+                Text(total.map { $0.formatted() } ?? "—")
+            }
+            HStack {
+                Text("공탁금")
+                Spacer()
+                Button { deposit -= 1_000 } label: {
+                    Image(systemName: "minus")
+                }
+                .accessibilityLabel("공탁금 1,000점 빼기")
+                .disabled(deposit == 0)
+                Text(deposit.formatted()).monospacedDigit()
+                Button { deposit += 1_000 } label: {
+                    Image(systemName: "plus")
+                }
+                .accessibilityLabel("공탁금 1,000점 더하기")
+            }
+            .buttonStyle(.bordered)
         }
     }
 
@@ -130,9 +192,10 @@ private struct RecordView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.teal)
+            .frame(maxHeight: .infinity)
         }
         .padding(10)
-        .frame(maxWidth: 224)
+        .frame(maxWidth: 224, maxHeight: .infinity)
         .background(.background, in: RoundedRectangle(cornerRadius: 12))
         .overlay {
             RoundedRectangle(cornerRadius: 12).strokeBorder(.quaternary)
@@ -155,4 +218,8 @@ private struct RecordView: View {
         players[editing] = Player(name: name.trimmingCharacters(in: .whitespacesAndNewlines), score: parsedScore)
         self.editing = nil
     }
+}
+
+#Preview("새 대국") {
+    RecordView()
 }
