@@ -6,7 +6,6 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Rect;
-import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.speech.RecognitionListener;
@@ -68,7 +67,7 @@ final class PlayerPickerPopup {
     private Rect displayedBounds;
 
     PlayerPickerPopup(Activity activity, PlayerDirectory directory, ExecutorService worker,
-                      View anchor, int seatPosition, Mode mode, Consumer<String> onChoose) {
+                      View anchor, int seatPosition, String wind, Mode mode, Consumer<String> onChoose) {
         this.activity = activity;
         this.directory = directory;
         this.worker = worker;
@@ -88,8 +87,12 @@ final class PlayerPickerPopup {
         header.addView(microphone, dp(44), dp(44));
         status = new TextView(activity);
         status.setGravity(Gravity.CENTER);
-        status.setPadding(dp(6), 0, dp(6), 0);
-        header.addView(status, new LinearLayout.LayoutParams(0, dp(44), 1));
+        status.setPadding(dp(6), 0, 0, 0);
+        LinearLayout title = new LinearLayout(activity);
+        title.setGravity(Gravity.CENTER);
+        title.addView(SeatEditorWindow.windBadge(activity, wind));
+        title.addView(status, -2, dp(44));
+        header.addView(title, new LinearLayout.LayoutParams(0, dp(44), 1));
         action = headerButton();
         header.addView(action, dp(44), dp(44));
         content.addView(header);
@@ -112,12 +115,8 @@ final class PlayerPickerPopup {
             @Override public void afterTextChanged(Editable s) {}
         });
         content.addView(search);
-        window = new PopupWindow(content, dp(266), ViewGroup.LayoutParams.WRAP_CONTENT, true);
-        GradientDrawable background = new GradientDrawable();
-        background.setColor(Color.WHITE);
-        background.setCornerRadius(dp(8));
-        window.setBackgroundDrawable(background);
-        window.setElevation(dp(8));
+        window = new PopupWindow(SeatEditorWindow.wrap(content, seatPosition), 0, 0, true);
+        window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
         window.setOutsideTouchable(true);
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         window.setOnDismissListener(() -> {
@@ -131,7 +130,7 @@ final class PlayerPickerPopup {
         window.setInputMethodMode(mode == Mode.SEARCH
                 ? PopupWindow.INPUT_METHOD_NEEDED : PopupWindow.INPUT_METHOD_NOT_NEEDED);
         search.setVisibility(mode == Mode.SEARCH ? View.VISIBLE : View.GONE);
-        Rect position = popupPosition();
+        Rect position = SeatEditorWindow.popupBounds(anchor);
         displayedBounds = position;
         window.setWidth(position.width());
         window.setHeight(position.height());
@@ -155,34 +154,10 @@ final class PlayerPickerPopup {
 
     private void reposition() {
         if (!window.isShowing()) return;
-        Rect position = popupPosition();
+        Rect position = SeatEditorWindow.popupBounds(anchor);
         if (position.equals(displayedBounds)) return;
         displayedBounds = position;
         window.update(position.left, position.top, position.width(), position.height());
-    }
-
-    private Rect popupPosition() {
-        Rect visible = new Rect();
-        anchor.getWindowVisibleDisplayFrame(visible);
-        int margin = dp(8);
-        int width = Math.min(dp(266), Math.max(1, visible.width() - 2 * margin));
-        int height = Math.min(dp(mode == Mode.SEARCH ? 270 : 220), Math.max(1, visible.height() - 2 * margin));
-        int[] location = new int[2];
-        anchor.getLocationOnScreen(location);
-        int x = location[0] + (anchor.getWidth() - width) / 2;
-        int y = location[1] + (anchor.getHeight() - height) / 2;
-
-        switch (seatPosition) {
-            case 0: y = location[1] - height - margin; break;
-            case 1: x = location[0] - width - margin; break;
-            case 2: y = location[1] + anchor.getHeight() + margin; break;
-            case 3: x = location[0] + anchor.getWidth() + margin; break;
-            default: break;
-        }
-
-        x = Math.max(visible.left + margin, Math.min(x, visible.right - width - margin));
-        y = Math.max(visible.top + margin, Math.min(y, visible.bottom - height - margin));
-        return new Rect(x, y, x + width, y + height);
     }
 
     void dismiss() { window.dismiss(); }

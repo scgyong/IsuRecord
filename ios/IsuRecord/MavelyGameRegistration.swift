@@ -14,6 +14,7 @@ struct MavelyGameRegistration: Encodable {
     let winds: [String]
     let names: [String]
     let rates: [Int]
+    private let stars: [Int]
     private struct Gift: Encodable { let name: String; let giftId: Int }
     private struct Yakuman: Encodable { let name: String; let yakumanId: Int }
     private let gifts: [Gift]
@@ -28,6 +29,7 @@ struct MavelyGameRegistration: Encodable {
         var seenNames = Set<String>()
         var orderedNames: [String] = []
         var orderedRates: [Int] = []
+        var orderedStars: [Int] = []
         var orderedGifts: [Gift] = []
         var orderedYakumans: [Yakuman] = []
 
@@ -45,6 +47,7 @@ struct MavelyGameRegistration: Encodable {
 
             orderedNames.append(name)
             orderedRates.append(rate)
+            orderedStars.append(player.stars)
             orderedGifts += player.gifts.map { Gift(name: name, giftId: $0.id) }
             orderedYakumans += player.yakumans.map { Yakuman(name: name, yakumanId: $0.id) }
         }
@@ -60,6 +63,7 @@ struct MavelyGameRegistration: Encodable {
         winds = windOrder.map(\.rawValue)
         names = orderedNames
         rates = orderedRates
+        stars = orderedStars
         gifts = orderedGifts
         yakumans = orderedYakumans
     }
@@ -77,7 +81,7 @@ struct MavelyGameRegistration: Encodable {
         try fields.encode(winds, forKey: .winds)
         try fields.encode(names, forKey: .names)
         try fields.encode(rates, forKey: .rates)
-        try fields.encode(Array(repeating: 0, count: winds.count), forKey: .stars)
+        try fields.encode(stars, forKey: .stars)
         try fields.encode(gifts, forKey: .gifts)
         try fields.encode(yakumans, forKey: .yakumans)
     }

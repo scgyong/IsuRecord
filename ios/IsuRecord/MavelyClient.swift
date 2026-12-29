@@ -84,8 +84,8 @@ actor MavelyClient {
         return members
     }
 
-    func fetchRecentGames() async throws -> [RecentGame] {
-        if let gamesCache, gamesCache.expires > .now {
+    func fetchRecentGames(forceRefresh: Bool = false) async throws -> [RecentGame] {
+        if !forceRefresh, let gamesCache, gamesCache.expires > .now {
             print("[Mavely] 최근 대국 캐시 \(gamesCache.items.count)건")
             return gamesCache.items
         }
@@ -100,7 +100,10 @@ actor MavelyClient {
                 URLQueryItem(name: "page_size", value: "5")
             ])
         let request = Task {
-            let response: RecentGamesResponse = try await get(url)
+            let response: RecentGamesResponse = try await get(
+                url, cachePolicy: forceRefresh ? .reloadIgnoringLocalCacheData : .useProtocolCachePolicy
+            )
+            reconcileRecentRegistrations(with: response.results)
             gamesCache = (response.results, .now.addingTimeInterval(10 * 60))
             print("[Mavely] 최근 대국 조회 완료 \(response.results.count)건")
             directoryDefaults.set(response.results.flatMap(\.seats).compactMap(\.name), forKey: recentNamesKey)
@@ -230,8 +233,10 @@ actor MavelyClient {
         return items
     }
 
-    private func get<Response: Decodable>(_ url: URL) async throws -> Response {
-        let (data, response) = try await loggedData(for: URLRequest(url: url))
+    private func get<Response: Decodable>(
+        _ url: URL, cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy
+    ) async throws -> Response {
+        let (data, response) = try await loggedData(for: URLRequest(url: url, cachePolicy: cachePolicy))
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw URLError(.badServerResponse)
         }

@@ -5,6 +5,10 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.view.View;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
@@ -14,7 +18,6 @@ import android.app.Dialog;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
-import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -43,7 +46,7 @@ final class PlayerExtrasDialog extends Dialog {
     }
 
     interface OnClose {
-        void save(List<Item> gifts, List<Item> yakumans);
+        void save(List<Item> gifts, List<Item> yakumans, int stars);
     }
 
     static final int MICROPHONE_REQUEST = 109;
@@ -55,24 +58,34 @@ final class PlayerExtrasDialog extends Dialog {
     private ImageButton microphone;
     private TextView voiceStatus;
     private final Activity activity;
+    private final android.view.View anchor;
+    private final int seat;
+    private int stars;
     private final PlayerDirectory directory;
     private final ExecutorService worker;
     private final String name;
+    private final String wind;
     private final List<Item> gifts;
     private final List<Item> yakumans;
     private final OnClose onClose;
     private LinearLayout added;
     private EditText query;
+    private boolean updatingQuery;
     private Catalog giftCatalog;
     private Catalog yakumanCatalog;
 
-    PlayerExtrasDialog(Activity activity, PlayerDirectory directory, ExecutorService worker,
-                       String name, List<Item> gifts, List<Item> yakumans, OnClose onClose) {
+    PlayerExtrasDialog(Activity activity, android.view.View anchor, int seat,
+                       PlayerDirectory directory, ExecutorService worker, String name, String wind,
+                       List<Item> gifts, List<Item> yakumans, int stars, OnClose onClose) {
         super(activity);
         this.activity = activity;
+        this.anchor = anchor;
+        this.seat = seat;
+        this.stars = Math.max(0, stars);
         this.directory = directory;
         this.worker = worker;
         this.name = name;
+        this.wind = wind;
         this.gifts = new ArrayList<>(gifts);
         this.yakumans = new ArrayList<>(yakumans);
         this.onClose = onClose;
@@ -81,21 +94,21 @@ final class PlayerExtrasDialog extends Dialog {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        setCancelable(false);
         LinearLayout layout = column();
         layout.setPadding(dp(16), dp(8), dp(16), dp(8));
         layout.setFocusableInTouchMode(true);
-        LinearLayout header = new LinearLayout(activity);
-        header.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        header.addView(label("역만/후원"), new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout header = row();
         TextView player = label(name);
+        player.setTypeface(null, android.graphics.Typeface.BOLD);
         player.setSingleLine();
         player.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        player.setMaxWidth(dp(120));
-        header.addView(player);
+        header.addView(SeatEditorWindow.windBadge(activity, wind));
+        LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(0, -2, 1);
+        nameParams.leftMargin = dp(6);
+        header.addView(player, nameParams);
         Button close = button("닫기");
         close.setOnClickListener(view -> {
-            onClose.save(gifts, yakumans);
+            onClose.save(gifts, yakumans, stars);
             dismiss();
         });
         header.addView(close);
@@ -105,38 +118,66 @@ final class PlayerExtrasDialog extends Dialog {
         LinearLayout body = column();
         scroll.addView(body);
         layout.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        added = column();
-        body.addView(added);
-        renderAdded();
+        LinearLayout starRow = row();
+        TextView starCount = label("별 " + stars);
+        starRow.addView(starCount, new LinearLayout.LayoutParams(0, -2, 1));
+        Button minus = compactButton("−");
+        Button plus = compactButton("+");
+        minus.setContentDescription("별 1개 빼기");
+        plus.setContentDescription("별 1개 더하기");
+        Runnable updateStars = () -> {
+            starCount.setText("별 " + stars);
+            minus.setEnabled(stars > 0);
+            plus.setEnabled(stars < Integer.MAX_VALUE);
+        };
+        minus.setOnClickListener(view -> {
+            if (stars > 0) stars--;
+            updateStars.run();
+        });
+        plus.setOnClickListener(view -> {
+            if (stars < Integer.MAX_VALUE) stars++;
+            updateStars.run();
+        });
+        starRow.addView(minus, dp(42), dp(42));
+        starRow.addView(plus, dp(42), dp(42));
+        addCapsule(body, starRow);
+        updateStars.run();
 
-        body.addView(label("후원"));
-        LinearLayout search = new LinearLayout(activity);
+        LinearLayout search = row();
+        search.addView(label("후원"), -2, -2);
         query = new EditText(activity);
-        query.setHint("후원 이름 또는 초성 검색");
+        query.setHint("이름 검색");
+        query.setTextSize(15);
         query.setSingleLine(true);
+        query.setBackgroundColor(Color.TRANSPARENT);
+        query.setPadding(dp(4), 0, dp(4), 0);
         microphone = new ImageButton(activity);
-        microphone.setImageResource(android.R.drawable.ic_btn_speak_now);
-        microphone.setContentDescription("음성으로 후원 검색");
+        microphone.setBackgroundColor(Color.TRANSPARENT);
+        microphone.setColorFilter(0xFF146653);
         microphone.setOnClickListener(view -> {
             if (listening) finishVoice();
             else beginVoice();
         });
-        search.addView(microphone, dp(44), dp(44));
-        search.addView(query, new LinearLayout.LayoutParams(0, -2, 1));
-        Button reload = button("↻");
+        search.addView(microphone, dp(42), dp(42));
+        search.addView(query, new LinearLayout.LayoutParams(0, dp(44), 1));
+        Button reload = compactButton("↻");
         reload.setContentDescription("후원 목록 새로고침");
-        search.addView(reload);
-        body.addView(search);
+        search.addView(reload, dp(38), dp(42));
+        addCapsule(body, search);
         voiceStatus = label("");
         body.addView(voiceStatus);
         giftCatalog = new Catalog(true, body, reload);
-        body.addView(label("역만"));
+
         Button retry = button("역만 목록 다시 불러오기");
         yakumanCatalog = new Catalog(false, body, retry);
+        added = column();
+        body.addView(added);
+        renderAdded();
 
         query.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if (updatingQuery) return;
                 switchToText();
                 giftCatalog.selected = null;
                 giftCatalog.render();
@@ -152,10 +193,7 @@ final class PlayerExtrasDialog extends Dialog {
             }
         });
 
-        setContentView(layout);
-        getWindow().setLayout(-1, -1);
-        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
-                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        SeatEditorWindow.configure(this, anchor, layout, seat);
         layout.requestFocus();
         giftCatalog.load(false);
         yakumanCatalog.load(false);
@@ -167,6 +205,7 @@ final class PlayerExtrasDialog extends Dialog {
         transcripts = java.util.Collections.emptyList();
         voiceMessage = "";
         giftCatalog.selected = null;
+        setQuery("");
         activity.getSystemService(InputMethodManager.class).hideSoftInputFromWindow(query.getWindowToken(), 0);
         query.clearFocus();
         if (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(activity)) {
@@ -229,8 +268,18 @@ final class PlayerExtrasDialog extends Dialog {
 
     private void acceptVoice(Bundle results) {
         List<String> values = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-        if (values != null && !values.isEmpty()) transcripts = values;
+        if (values != null && !values.isEmpty()) {
+            transcripts = values;
+            setQuery(transcripts.get(0));
+        }
         giftCatalog.render();
+    }
+
+    private void setQuery(String text) {
+        updatingQuery = true;
+        query.setText(text);
+        query.setSelection(query.length());
+        updatingQuery = false;
     }
 
     private void finishVoice() {
@@ -280,7 +329,8 @@ final class PlayerExtrasDialog extends Dialog {
         private final boolean gift;
         private final LinearLayout suggestions = column();
         private final TextView chosenGift = label("");
-        private final Button dropdown = button("역만 선택 ▾");
+        private final LinearLayout selectedRow = row();
+        private final Button dropdown = compactButton("역만 추가 ▾");
         private final TextView status = label("");
         private final Button add;
         private final Button reload;
@@ -293,23 +343,37 @@ final class PlayerExtrasDialog extends Dialog {
             this.gift = gift;
             this.reload = reload;
             status.setTextSize(14);
-            body.addView(status);
-            if (!gift) body.addView(reload);
+            add = button("추가");
+            add.setContentDescription(gift ? "후원 추가" : "역만 추가");
             if (gift) {
+                body.addView(status);
                 body.addView(suggestions);
-                body.addView(chosenGift);
+                selectedRow.addView(chosenGift, new LinearLayout.LayoutParams(0, -2, 1));
+                selectedRow.addView(add, -2, dp(42));
+                body.addView(selectedRow);
             } else {
-                body.addView(dropdown);
+                dropdown.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                dropdown.setSingleLine();
+                dropdown.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                selectedRow.addView(dropdown, new LinearLayout.LayoutParams(0, dp(44), 1));
+                selectedRow.addView(add, -2, dp(42));
+                addCapsule(body, selectedRow);
                 dropdown.setOnClickListener(view -> showYakumanMenu());
+                body.addView(status);
+                body.addView(reload);
             }
-            add = button(gift ? "후원 추가" : "역만 추가");
-            body.addView(add);
             reload.setOnClickListener(view -> load(gift));
             add.setOnClickListener(view -> {
                 if (selected == null) return;
                 (gift ? gifts : yakumans).add(selected);
                 selected = null;
-                if (gift) query.setText("");
+                if (gift) {
+                    switchToText();
+                    setQuery("");
+                    activity.getSystemService(InputMethodManager.class)
+                            .hideSoftInputFromWindow(query.getWindowToken(), 0);
+                    query.clearFocus();
+                }
                 renderAdded();
                 render();
             });
@@ -362,12 +426,12 @@ final class PlayerExtrasDialog extends Dialog {
             if (gift) {
                 microphone.setImageResource(listening ? R.drawable.ic_voice_waveform : android.R.drawable.ic_btn_speak_now);
                 microphone.setContentDescription(listening ? "후원 음성 인식 종료" : "음성으로 후원 검색");
-                String voiceText = !voiceMode || selected != null ? "" : !voiceMessage.isEmpty() ? voiceMessage
-                        : transcripts.isEmpty() ? (listening ? "듣는 중…" : "") : transcripts.get(0);
+                query.setHint(listening ? "듣는 중…" : "이름 검색");
+                String voiceText = voiceMode && selected == null ? voiceMessage : "";
                 voiceStatus.setText(voiceText);
-                voiceStatus.setVisibility(voiceText.isEmpty() ? android.view.View.GONE : android.view.View.VISIBLE);
+                voiceStatus.setVisibility(voiceText.isEmpty() ? View.GONE : View.VISIBLE);
                 chosenGift.setText(selected == null ? "" : selected.name);
-                chosenGift.setVisibility(selected == null ? android.view.View.GONE : android.view.View.VISIBLE);
+                selectedRow.setVisibility(selected == null ? View.GONE : View.VISIBLE);
                 if (searching && selected == null) {
                     String filter = query.getText().toString();
                     List<Item> matches = new ArrayList<>();
@@ -381,6 +445,9 @@ final class PlayerExtrasDialog extends Dialog {
                         Button choice = button(item.name);
                         choice.setOnClickListener(view -> {
                             stopVoice();
+                            activity.getSystemService(InputMethodManager.class)
+                                    .hideSoftInputFromWindow(query.getWindowToken(), 0);
+                            query.clearFocus();
                             selected = item;
                             render();
                         });
@@ -388,7 +455,7 @@ final class PlayerExtrasDialog extends Dialog {
                     }
                 }
             } else {
-                dropdown.setText((selected == null ? "역만 선택" : selected.name) + " ▾");
+                dropdown.setText(selected == null ? "역만 추가 ▾" : selected.name);
                 dropdown.setEnabled(!loading && !items.isEmpty());
             }
             boolean noMatches = searching && selected == null && suggestions.getChildCount() == 0;
@@ -398,27 +465,27 @@ final class PlayerExtrasDialog extends Dialog {
             status.setVisibility(message.isEmpty() ? android.view.View.GONE : android.view.View.VISIBLE);
             reload.setEnabled(!loading);
             if (!gift) reload.setVisibility(failed ? android.view.View.VISIBLE : android.view.View.GONE);
+            add.setVisibility(selected == null ? View.GONE : View.VISIBLE);
             add.setEnabled(!loading && selected != null);
         }
     }
 
     private void renderAdded() {
         added.removeAllViews();
-        showAdded("추가한 후원", gifts);
-        showAdded("추가한 역만", yakumans);
+        showAdded(gifts, "");
+        showAdded(yakumans, "역만 - ");
     }
 
-    private void showAdded(String title, List<Item> items) {
-        if (items.isEmpty()) return;
-        added.addView(label(title));
+    private void showAdded(List<Item> items, String prefix) {
         for (int i = 0; i < items.size(); i++) {
             int index = i;
             Item item = items.get(i);
             LinearLayout row = new LinearLayout(activity);
             row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            row.addView(label(item.name), new LinearLayout.LayoutParams(0, -2, 1));
+            String addedName = prefix + item.name;
+            row.addView(label(addedName), new LinearLayout.LayoutParams(0, -2, 1));
             Button remove = button("삭제");
-            remove.setContentDescription(item.name + " 삭제");
+            remove.setContentDescription(addedName + " 삭제");
             remove.setOnClickListener(view -> {
                 items.remove(index);
                 renderAdded();
@@ -441,6 +508,35 @@ final class PlayerExtrasDialog extends Dialog {
         JSONArray result = new JSONArray();
         for (Item item : items) result.put(new JSONObject().put("id", item.id).put("name", item.name));
         return result;
+    }
+
+    private LinearLayout row() {
+        LinearLayout row = new LinearLayout(activity);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        return row;
+    }
+
+    private void addCapsule(LinearLayout parent, LinearLayout row) {
+        GradientDrawable border = new GradientDrawable();
+        border.setColor(Color.TRANSPARENT);
+        border.setCornerRadius(dp(24));
+        border.setStroke(dp(1), 0xFF929A98);
+        row.setBackground(border);
+        row.setPadding(dp(12), 0, dp(8), 0);
+        row.setMinimumHeight(dp(44));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.bottomMargin = dp(6);
+        parent.addView(row, params);
+    }
+
+    private Button compactButton(String title) {
+        Button button = button(title);
+        button.setAllCaps(false);
+        button.setBackgroundColor(Color.TRANSPARENT);
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        button.setPadding(0, 0, 0, 0);
+        return button;
     }
 
     private LinearLayout column() {

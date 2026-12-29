@@ -2,12 +2,13 @@ import SwiftUI
 
 struct PlayerExtrasView: View {
     let name: String
+    let wind: GameDraft.Wind
     @State var gifts: [GameDraft.Extra]
     @State var yakumans: [GameDraft.Extra]
+    @State var stars = 0
     let client: MavelyClient?
-    let onClose: ([GameDraft.Extra], [GameDraft.Extra]) -> Void
+    let onClose: ([GameDraft.Extra], [GameDraft.Extra], Int) -> Void
 
-    @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var speech = PlayerSpeechInput()
     @State private var voiceAttempt: UUID?
@@ -39,119 +40,36 @@ struct PlayerExtrasView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("역만/후원").font(.headline)
+                SeatWindBadge(wind: wind)
+                Text(name).font(.headline).lineLimit(1)
                 Spacer()
-                Text(name).lineLimit(1)
                 Button("닫기") {
-                    onClose(gifts, yakumans)
-                    dismiss()
+                    onClose(gifts, yakumans, stars)
                 }
                 .buttonStyle(.borderedProminent)
             }
             .padding()
 
-            List {
-                if !gifts.isEmpty { addedSection("추가한 후원", items: $gifts) }
-                if !yakumans.isEmpty { addedSection("추가한 역만", items: $yakumans) }
-
-                Section("후원") {
-                    HStack {
-                        Button {
-                            if speech.listening {
-                                speech.finishSpeaking()
-                            } else {
-                                searching = false
-                                selectedGift = nil
-                                voiceAttempt = UUID()
-                            }
-                        } label: {
-                            Image(systemName: speech.listening ? "stop.circle" : "mic")
-                        }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel(speech.listening ? "후원 음성 인식 종료" : "음성으로 후원 검색")
-                        TextField("후원 이름 또는 초성 검색", text: $query)
-                            .focused($searching)
-                        Button {
-                            Task { await loadGifts(reload: true) }
-                        } label: { Image(systemName: "arrow.clockwise") }
-                        .buttonStyle(.borderless)
-                        .disabled(loadingGifts || client == nil)
-                        .accessibilityLabel("후원 목록 새로고침")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    capsule {
+                        Stepper("별 \(stars)", value: $stars, in: 0...Int(Int32.max))
                     }
-                    if voiceAttempt != nil && selectedGift == nil {
-                        if speech.listening { Text("듣는 중…").foregroundStyle(.secondary) }
-                        if !speech.transcript.isEmpty { Text(speech.transcript).foregroundStyle(.teal) }
-                        if let message = speech.message { Text(message).foregroundStyle(.secondary) }
-                    }
-                    if loadingGifts { ProgressView() }
-                    if giftError { Text("후원 목록을 불러오지 못했어요.").foregroundStyle(.secondary) }
-                    if let selectedGift {
-                        Text(selectedGift.name)
-                    } else if voiceAttempt != nil ? !speech.transcript.isEmpty
-                                : !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        if !loadingGifts && !giftError && filteredGifts.isEmpty {
-                            Text("검색 결과가 없어요.").foregroundStyle(.secondary)
-                        }
-                        ForEach(filteredGifts) { option in
-                            Button {
-                                speech.stop()
-                                selectedGift = option
-                            } label: {
-                                Text(option.name)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    Button("후원 추가") {
-                        guard let selectedGift else { return }
-                        gifts.append(selectedGift)
-                        self.selectedGift = nil
-                        query = ""
-                        voiceAttempt = nil
-                    }
-                    .disabled(selectedGift == nil || loadingGifts)
+                    giftEditor
+                    yakumanEditor
+                    addedRows($gifts)
+                    addedRows($yakumans, prefix: "역만 - ")
                 }
-
-                Section("역만") {
-                    if loadingYakumans { ProgressView() }
-                    if yakumanError {
-                        Button("역만 목록 다시 불러오기") { Task { await loadYakumans() } }
-                    }
-                    Menu {
-                        ForEach(yakumanOptions) { option in
-                            Button(option.name) { selectedYakuman = option }
-                        }
-                    } label: {
-                        HStack {
-                            Text(selectedYakuman?.name ?? "역만 선택")
-                            Spacer()
-                            Image(systemName: "chevron.down")
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .disabled(yakumanOptions.isEmpty)
-                    Button("역만 추가") {
-                        guard let selectedYakuman else { return }
-                        yakumans.append(selectedYakuman)
-                        self.selectedYakuman = nil
-                    }
-                    .disabled(selectedYakuman == nil)
-                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 12)
             }
             .scrollDismissesKeyboard(.interactively)
         }
-        .onChange(of: query) { _, _ in
-            selectedGift = nil
-            voiceAttempt = nil
-            speech.stop()
-        }
+        .onAppear { stars = max(0, stars) }
         .onChange(of: searching) { _, active in
-            if active {
-                voiceAttempt = nil
-                speech.stop()
-                selectedGift = nil
+            if active, voiceAttempt != nil {
+                query = speech.transcript
+                finishGiftSearch()
             }
         }
         .task(id: voiceAttempt) {
@@ -159,7 +77,6 @@ struct PlayerExtrasView: View {
             await speech.start(hints: giftOptions.map(\.name))
         }
         .onDisappear { speech.stop() }
-        .interactiveDismissDisabled()
         .task {
             async let gifts: Void = loadGifts()
             async let yakumans: Void = loadYakumans()
@@ -167,17 +84,154 @@ struct PlayerExtrasView: View {
         }
     }
 
-    private func addedSection(_ title: String, items: Binding<[GameDraft.Extra]>) -> some View {
-        Section(title) {
-            ForEach(Array(items.wrappedValue.enumerated()), id: \.offset) { index, item in
-                HStack {
-                    Text(item.name)
-                    Spacer()
-                    Button("삭제", role: .destructive) { items.wrappedValue.remove(at: index) }
-                        .buttonStyle(.borderless)
-                        .accessibilityLabel("\(item.name) 삭제")
+    private var giftText: Binding<String> {
+        Binding(
+            get: { voiceAttempt == nil ? query : speech.transcript },
+            set: { value in
+                query = value
+                finishGiftSearch()
+            }
+        )
+    }
+
+    private func finishGiftSearch() {
+        selectedGift = nil
+        voiceAttempt = nil
+        speech.stop()
+    }
+
+    private var giftEditor: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            capsule {
+                HStack(spacing: 6) {
+                    Text("후원").fixedSize()
+                    Button {
+                        if speech.listening {
+                            speech.finishSpeaking()
+                        } else {
+                            searching = false
+                            finishGiftSearch()
+                            query = ""
+                            voiceAttempt = UUID()
+                        }
+                    } label: {
+                        Image(systemName: speech.listening ? "stop.circle" : "mic")
+                            .frame(width: 32, height: 36)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(speech.listening ? "후원 음성 인식 종료" : "음성으로 후원 검색")
+                    TextField(speech.listening ? "듣는 중…" : "이름 검색", text: giftText)
+                        .focused($searching)
+                    Button {
+                        Task { await loadGifts(reload: true) }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .frame(width: 32, height: 36)
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(loadingGifts || client == nil)
+                    .accessibilityLabel("후원 목록 새로고침")
                 }
             }
+
+            if loadingGifts { ProgressView().padding(.leading, 12) }
+            if giftError { status("후원 목록을 불러오지 못했어요.") }
+            if voiceAttempt != nil, selectedGift == nil, let error = speech.message { status(error) }
+            if let selectedGift {
+                HStack {
+                    Text(selectedGift.name)
+                    Spacer()
+                    Button("추가") {
+                        gifts.append(selectedGift)
+                        finishGiftSearch()
+                        query = ""
+                        searching = false
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(loadingGifts)
+                    .accessibilityLabel("후원 추가")
+                }
+                .padding(.horizontal, 12)
+            } else if !giftText.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                if !loadingGifts && !giftError && filteredGifts.isEmpty { status("검색 결과가 없어요.") }
+                ForEach(filteredGifts) { option in
+                    Button {
+                        searching = false
+                        speech.stop()
+                        selectedGift = option
+                    } label: {
+                        Text(option.name)
+                            .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+                            .padding(.horizontal, 12)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private var yakumanEditor: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            capsule {
+                HStack {
+                    Menu {
+                        ForEach(yakumanOptions) { option in
+                            Button(option.name) { selectedYakuman = option }
+                        }
+                    } label: {
+                        HStack {
+                            Text(selectedYakuman?.name ?? "역만 추가")
+                                .lineLimit(1)
+                            Spacer(minLength: 4)
+                            if selectedYakuman == nil { Image(systemName: "chevron.down") }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .disabled(yakumanOptions.isEmpty)
+                    if let selectedYakuman {
+                        Button("추가") {
+                            yakumans.append(selectedYakuman)
+                            self.selectedYakuman = nil
+                        }
+                        .buttonStyle(.bordered)
+                        .accessibilityLabel("역만 추가")
+                    }
+                }
+            }
+            if loadingYakumans { ProgressView().padding(.leading, 12) }
+            if yakumanError {
+                Button("역만 목록 다시 불러오기") { Task { await loadYakumans() } }
+                    .padding(.leading, 12)
+            }
+        }
+    }
+
+    private func capsule<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        content()
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .overlay { Capsule().strokeBorder(Color.secondary.opacity(0.55)).allowsHitTesting(false) }
+    }
+
+    private func status(_ message: String) -> some View {
+        Text(message)
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .padding(.leading, 12)
+    }
+
+    private func addedRows(_ items: Binding<[GameDraft.Extra]>, prefix: String = "") -> some View {
+        ForEach(Array(items.wrappedValue.enumerated()), id: \.offset) { index, item in
+            HStack {
+                Text(prefix + item.name)
+                Spacer()
+                Button("삭제", role: .destructive) { items.wrappedValue.remove(at: index) }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("\(prefix)\(item.name) 삭제")
+            }
+            .frame(minHeight: 34)
+            .padding(.horizontal, 12)
         }
     }
 
@@ -188,7 +242,7 @@ struct PlayerExtrasView: View {
         defer { loadingGifts = false }
         do {
             giftOptions = try await client.fetchExtras(.gifts, reload: reload)
-            if let selectedGift { self.selectedGift = filteredGifts.first { $0.id == selectedGift.id } }
+            if let selectedGift { self.selectedGift = giftOptions.first { $0.id == selectedGift.id } }
         } catch {
             giftError = true
         }
@@ -208,6 +262,6 @@ struct PlayerExtrasView: View {
 }
 
 #Preview {
-    PlayerExtrasView(name: "김기용", gifts: [.init(id: 1, name: "후원 예시")],
-                     yakumans: [.init(id: 2, name: "국사무쌍")], client: nil) { _, _ in }
+    PlayerExtrasView(name: "김기용", wind: .east, gifts: [.init(id: 1, name: "후원 예시")],
+                     yakumans: [.init(id: 2, name: "국사무쌍")], client: nil) { _, _, _ in }
 }

@@ -4,9 +4,30 @@ struct RecordView: View {
     var client: MavelyClient? = .shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var draft = GameDraft()
-    @State private var wheelSeat: Int?
-    @State private var wheelScore = 25_000
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var lastRegisteredDraft: GameDraft?
+    @State private var reloadID: UUID?
+    @State private var editor: SeatEditor?
+    @State private var nameChange: NameChange?
+
+    private struct SeatEditor: Equatable {
+        enum Kind: Equatable { case name(PlayerPickerMode), score, extras }
+        let seat: Int
+        let kind: Kind
+    }
+
+    private struct NameChange {
+        let seat: Int
+        let name: String
+    }
+
+    private struct BoardCenterKey: PreferenceKey {
+        static var defaultValue: Anchor<CGPoint>? { nil }
+
+        static func reduce(value: inout Anchor<CGPoint>?, nextValue: () -> Anchor<CGPoint>?) {
+            value = nextValue() ?? value
+        }
+    }
+
     @AppStorage("mavely.liveRegistration") private var liveRegistration = false
     @State private var settingsOpen = false
     @State private var scoreScanOpen = false
@@ -31,8 +52,13 @@ struct RecordView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay { scoreWheel(trailingInset: geometry.safeAreaInsets.trailing) }
-                .allowsHitTesting(!isRegistering)
+                .accessibilityHidden(editor != nil)
+                .allowsHitTesting(!isRegistering && editor == nil)
+                .overlayPreferenceValue(BoardCenterKey.self) { anchor in
+                    if let anchor {
+                        editorOverlay(in: geometry, boardCenter: geometry[anchor])
+                    }
+                }
             }
             .background {
                 GeometryReader { geometry in
@@ -49,17 +75,6 @@ struct RecordView: View {
             .task(id: scenePhase) {
                 guard scenePhase == .active, let client else { return }
                 await client.reconcileRecentRegistrations()
-                guard MavelyClient.networkEnabled, let games = try? await client.fetchRecentGames() else { return }
-                await client.reconcileRecentRegistrations(with: games)
-                guard let game = games.first,
-                      !Task.isCancelled, !isRegistering else { return }
-                var namesByWind: [GameDraft.Wind: String] = [:]
-                for seat in game.seats {
-                    guard let value = seat.wind, let wind = GameDraft.Wind(rawValue: value),
-                          let name = seat.name, namesByWind[wind] == nil else { return }
-                    namesByWind[wind] = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                }
-                draft.fillEmptyNames(from: namesByWind)
             }
             .sheet(isPresented: $settingsOpen) {
                 NavigationStack {
@@ -98,6 +113,22 @@ struct RecordView: View {
                     draft.deposit = deposit
                 }
             }
+            .alert("작사를 바꿀까요?", isPresented: Binding(
+                get: { nameChange != nil },
+                set: { if !$0 { nameChange = nil } }
+            ), presenting: nameChange) { change in
+                Button("취소", role: .cancel) {}
+                Button("변경", role: .destructive) {
+                    var player = draft.players[change.seat]
+                    player.name = change.name
+                    player.gifts = []
+                    player.yakumans = []
+                    player.stars = 0
+                    draft.players[change.seat] = player
+                }
+            } message: { _ in
+                Text("이 작사에게 추가한 별·후원·역만을 현재 초안에서 지웁니다.")
+            }
             .alert(item: $registrationNotice) { notice in
                 Alert(title: Text(notice.title), message: Text(notice.message))
             }
@@ -115,7 +146,7 @@ struct RecordView: View {
             .scrollBounceBehavior(.basedOnSize)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            scoreSummary
+            scoreSummary()
                 .frame(maxWidth: 460)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)
@@ -124,14 +155,14 @@ struct RecordView: View {
     }
 
     private func landscapeLayout(size: CGSize) -> some View {
-        let summaryWidth = (size.width - 56) * 0.34
+        let summaryWidth = (size.width - 56) * 0.30
 
         return ScrollView {
-            HStack(alignment: .top, spacing: 24) {
-                seatRows(availableHeight: size.height - 24)
+            HStack(alignment: .center, spacing: 24) {
+                seatRows(availableHeight: size.height - 24, compact: true)
                     .frame(maxWidth: .infinity)
                     .layoutPriority(1)
-                scoreSummary
+                scoreSummary(stacked: true)
                     .frame(width: summaryWidth)
             }
             .padding(.horizontal, 16)
@@ -140,76 +171,123 @@ struct RecordView: View {
         .scrollBounceBehavior(.basedOnSize)
     }
 
-    private func seatRows(availableHeight: CGFloat) -> some View {
+    private func seatRows(availableHeight: CGFloat, compact: Bool = false) -> some View {
         SeatBoardView(
             draft: $draft,
             availableHeight: availableHeight,
-            client: client,
-            scorePreview: wheelSeat.map { (seat: $0, score: wheelScore) },
-            registrationControls: .init(live: liveRegistration, settingsEnabled: wheelSeat == nil && !isRegistering) {
+            compact: compact,
+            registrationControls: .init(live: liveRegistration, settingsEnabled: editor == nil && !isRegistering) {
                 pendingLiveRegistration = liveRegistration
                 settingsOpen = true
             },
             onCamera: {
-                guard wheelSeat == nil, !isRegistering else { return }
+                guard editor == nil, !isRegistering else { return }
                 scoreScanOpen = true
-            }
-        ) { position in
-            wheelScore = draft.players[position].score ?? 25_000
-            withAnimation(wheelAnimation) { wheelSeat = position }
-        }
+            },
+            onNewGame: {
+                reloadID = nil
+                lastRegisteredDraft = nil
+                draft.startNewGame()
+            },
+            onReload: client == nil || !MavelyClient.networkEnabled ? nil : {
+                Task { await reloadRecentPlayers() }
+            },
+            isReloading: reloadID != nil,
+            onName: { editor = SeatEditor(seat: $0, kind: .name($1)) },
+            onExtras: { editor = SeatEditor(seat: $0, kind: .extras) },
+            onScore: { editor = SeatEditor(seat: $0, kind: .score) }
+        )
+        .anchorPreference(key: BoardCenterKey.self, value: .center) { $0 }
     }
 
-    private var wheelAnimation: Animation? {
-        reduceMotion ? nil : .easeOut(duration: 0.22)
+    @MainActor
+    private func reloadRecentPlayers() async {
+        guard let client, reloadID == nil else { return }
+        let id = UUID()
+        let originalDraft = draft
+        reloadID = id
+        defer { if reloadID == id { reloadID = nil } }
+
+        do {
+            let games = try await client.fetchRecentGames(forceRefresh: true)
+            guard reloadID == id, draft == originalDraft, editor == nil, !scoreScanOpen else { return }
+            var namesByWind: [GameDraft.Wind: String] = [:]
+            for seat in games.first?.seats ?? [] {
+                guard let value = seat.wind, let wind = GameDraft.Wind(rawValue: value),
+                      let name = seat.name, namesByWind[wind] == nil else { continue }
+                namesByWind[wind] = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if draft.startNewGame(with: namesByWind) {
+                lastRegisteredDraft = nil
+            } else {
+                registrationNotice = RegistrationNotice(
+                    title: "최근 대국 불러오기", message: "최근 대국의 네 작사를 확인할 수 없어요."
+                )
+            }
+        } catch {
+            guard reloadID == id else { return }
+            registrationNotice = RegistrationNotice(
+                title: "최근 대국 불러오기 실패", message: "작성 중인 기록은 유지했어요."
+            )
+        }
     }
 
     @ViewBuilder
-    private func scoreWheel(trailingInset: CGFloat) -> some View {
-        if let wheelSeat {
-            GeometryReader { geometry in
-                let landscape = geometry.size.width > geometry.size.height && geometry.size.width >= 600
-                let panelWidth = geometry.size.width * (landscape ? 0.5 : 0.94)
-                ZStack(alignment: .trailing) {
-                    Button {
-                        withAnimation(wheelAnimation) { self.wheelSeat = nil }
-                    } label: {
-                        Color.clear.contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("점수 휠 닫기")
-
-                    ScoreWheelPanel(
-                        player: draft.players[wheelSeat],
-                        wind: draft.wind(at: wheelSeat),
-                        score: $wheelScore,
-                        remainingScore: draft.remainingScore(for: wheelSeat),
-                        trailingInset: trailingInset,
-                        onCancel: { withAnimation(wheelAnimation) { self.wheelSeat = nil } },
-                        onApply: { score in
-                            draft.players[wheelSeat].score = score
-                            withAnimation(wheelAnimation) { self.wheelSeat = nil }
+    private func editorOverlay(in geometry: GeometryProxy, boardCenter: CGPoint) -> some View {
+        if let editor {
+            let size = geometry.size
+            let landscapeScore = editor.kind == .score && size.width > size.height
+            let bottomInset = max(0, geometry.safeAreaInsets.bottom - geometry.safeAreaInsets.top)
+            let seat = editor.seat
+            let player = draft.players[seat]
+            let wind = draft.wind(at: seat)
+            let name = player.name.isEmpty ? "작사 미선택" : player.name
+            SeatEditorBubble(
+                seat: seat, availableSize: size, boardCenter: boardCenter,
+                bottomExtension: landscapeScore ? bottomInset : 0,
+                onDismiss: { self.editor = nil }
+            ) {
+                switch editor.kind {
+                case .name(let mode):
+                    ScrollView {
+                        PlayerPickerPopover(mode: mode, client: client, wind: wind) { name in
+                            self.editor = nil
+                            if !player.name.isEmpty && name != player.name
+                                && (!player.gifts.isEmpty || !player.yakumans.isEmpty || player.stars != 0) {
+                                nameChange = NameChange(seat: seat, name: name)
+                            } else {
+                                draft.players[seat].name = name
+                            }
                         }
-                    )
-                    .id(wheelSeat)
-                    .frame(width: panelWidth)
-                    .frame(height: geometry.size.height)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                case .score:
+                    ScoreEntryView(name: name, wind: wind, score: player.score ?? GameDraft.startingScore,
+                                   remainingScore: draft.remainingScore(for: seat)) { score in
+                        draft.players[seat].score = score
+                        self.editor = nil
+                    }
+                case .extras:
+                    PlayerExtrasView(name: name, wind: wind, gifts: player.gifts, yakumans: player.yakumans,
+                                     stars: player.stars, client: client) { gifts, yakumans, stars in
+                        draft.players[seat].gifts = gifts
+                        draft.players[seat].yakumans = yakumans
+                        draft.players[seat].stars = stars
+                        self.editor = nil
+                    }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .ignoresSafeArea()
-            .transition(.move(edge: .trailing))
         }
     }
 
-    private var scoreSummary: some View {
+    private func scoreSummary(stacked: Bool = false) -> some View {
         VStack(spacing: 12) {
             Text("기록 입력")
                 .font(.title2.bold())
                 .foregroundStyle(Color.black)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
-            ScoreSummaryView(total: displayedTotal, deposit: $draft.deposit)
+            ScoreSummaryView(total: draft.total, deposit: $draft.deposit, stacked: stacked)
             Button {
                 Task { await registerGame() }
             } label: {
@@ -224,19 +302,15 @@ struct RecordView: View {
                     .foregroundStyle(Color.black)
             }
         }
+        .padding(12)
+        .background(Color.white.opacity(0.75), in: RoundedRectangle(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color(white: 0.68)).allowsHitTesting(false) }
     }
 
     private var canRegister: Bool {
-        client != nil && !isRegistering && wheelSeat == nil
+        client != nil && !isRegistering && editor == nil && reloadID == nil && draft != lastRegisteredDraft
             && (!liveRegistration || MavelyClient.networkEnabled)
             && !draft.hasOnlyStartingScores && draft.total == GameDraft.requiredTotal
-    }
-
-    private var displayedTotal: Int? {
-        guard let wheelSeat else { return draft.total }
-        var preview = draft
-        preview.players[wheelSeat].score = wheelScore
-        return preview.total
     }
 
     @MainActor
@@ -246,7 +320,8 @@ struct RecordView: View {
         defer { isRegistering = false }
 
         do {
-            let registration = try MavelyGameRegistration(draft: draft, playedAt: .now)
+            let submittedDraft = draft
+            let registration = try MavelyGameRegistration(draft: submittedDraft, playedAt: .now)
             switch try await client.register(registration, live: liveRegistration) {
             case .simulated:
                 registrationNotice = RegistrationNotice(
@@ -260,7 +335,7 @@ struct RecordView: View {
                         : "대국은 등록됐지만 수정에 필요한 정보는 저장하지 못했어요."
                 )
             }
-            draft.resetAfterRegistration()
+            lastRegisteredDraft = submittedDraft
         } catch let error as MavelyGameRegistration.DraftError {
             registrationNotice = RegistrationNotice(title: "입력 확인", message: draftErrorMessage(error))
         } catch {

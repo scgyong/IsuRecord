@@ -9,6 +9,7 @@ enum PlayerPickerMode: String, Identifiable {
 struct PlayerPickerPopover: View {
     let mode: PlayerPickerMode
     let client: MavelyClient?
+    var wind: GameDraft.Wind? = nil
     let onChoose: (String) -> Void
 
     @State private var modeOverride: PlayerPickerMode?
@@ -58,7 +59,7 @@ struct PlayerPickerPopover: View {
             }
         }
         .padding(12)
-        .frame(width: 256)
+        .frame(maxWidth: .infinity)
         .task { await loadDirectory() }
         .task(id: voiceAttempt) {
             guard voiceAttempt != nil, currentMode == .voice, let client else { return }
@@ -106,10 +107,13 @@ struct PlayerPickerPopover: View {
                     .accessibilityLabel("음성 인식 시작")
                 }
 
-                Text(pickerTitle)
-                    .font(.headline)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity)
+                HStack(spacing: 5) {
+                    if let wind { SeatWindBadge(wind: wind) }
+                    Text(pickerTitle)
+                        .font(.headline)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
 
                 Button {
                     if speech.listening {

@@ -6,32 +6,36 @@ struct SeatCardView: View {
     let onSetEast: () -> Void
     let onScore: () -> Void
     var onExtras: () -> Void = {}
-    var popupArrowEdge: Edge = .bottom
     var onTouch: AnyGesture<DragGesture.Value>?
     var onNameTouch: AnyGesture<DragGesture.Value>?
     var onName: (PlayerPickerMode) -> Void = { _ in }
-    var popup: Binding<PlayerPickerMode?> = .constant(nil)
-    var client: MavelyClient?
-    var onChooseName: (String) -> Void = { _ in }
     var isLifted = false
     var isSwapCandidate = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private let scoreRowHeight: CGFloat = 36
+    private static let controlHeight: CGFloat = 36
+    private static let rowSpacing: CGFloat = 3
+    private static let contentPadding: CGFloat = 6
+
+    static var minimumHeight: CGFloat {
+        3 * controlHeight + 2 * rowSpacing + 2 * contentPadding
+    }
+
     private let controlInk = Color(red: 0.04, green: 0.32, blue: 0.27)
 
     var body: some View {
         interactiveFace
             .overlay {
-                VStack(spacing: 3) {
+                VStack(spacing: Self.rowSpacing) {
                     HStack(alignment: .center, spacing: 8) {
                         windButton
                         Button(action: onScore) {
                             Text(player.score.map { $0.formatted() } ?? "—")
                                 .font(.title3.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(Color.black)
-                                .frame(maxWidth: .infinity, minHeight: scoreRowHeight)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: Self.controlHeight)
                                 .background(controlInk.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
                                 .contentShape(Rectangle())
                         }
@@ -40,18 +44,24 @@ struct SeatCardView: View {
                     }
                     nameRow.frame(maxHeight: .infinity)
                     Button(action: onExtras) {
-                        Text(player.extrasLabel)
-                            .font(.caption.weight(.semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.75)
-                            .frame(maxWidth: .infinity, minHeight: 24)
-                            .background(controlInk.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
-                            .contentShape(Rectangle())
+                        HStack(spacing: 4) {
+                            Text("별 \(player.stars)")
+                            Spacer(minLength: 0)
+                            Text(player.extrasLabel)
+                        }
+                        .padding(.horizontal, 5)
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: Self.controlHeight)
+                        .background(controlInk.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
+                        .contentShape(Rectangle())
                     }
                     .foregroundStyle(controlInk)
                     .buttonStyle(.plain)
                 }
-                .padding(6)
+                .padding(Self.contentPadding)
             }
             .shadow(color: .black.opacity(isLifted ? 0.23 : 0), radius: 10, y: 5)
             .keyframeAnimator(initialValue: 0.0, trigger: isLifted && !reduceMotion) { view, angle in
@@ -107,7 +117,7 @@ struct SeatCardView: View {
             Button { onName(.voice) } label: {
                 Image(systemName: "mic")
                     .font(.body.weight(.semibold))
-                    .frame(width: 44, height: 24)
+                    .frame(width: 44, height: Self.controlHeight)
                     .background(controlInk.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
                     .contentShape(Rectangle())
             }
@@ -116,7 +126,7 @@ struct SeatCardView: View {
             if let onNameTouch {
                 Text(displayName)
                     .lineLimit(1)
-                    .frame(maxWidth: .infinity, minHeight: 24)
+                    .frame(maxWidth: .infinity, minHeight: Self.controlHeight)
                     .contentShape(Rectangle())
                     .gesture(onNameTouch)
                     .accessibilityAddTraits(.isButton)
@@ -124,7 +134,7 @@ struct SeatCardView: View {
             } else {
                 Button(displayName) { onName(.recent) }
                     .lineLimit(1)
-                    .frame(maxWidth: .infinity, minHeight: 24)
+                    .frame(maxWidth: .infinity, minHeight: Self.controlHeight)
             }
 
 
@@ -132,15 +142,6 @@ struct SeatCardView: View {
         .buttonStyle(.plain)
         .font(.body.weight(.semibold))
         .foregroundStyle(controlInk)
-        .popover(item: popup, attachmentAnchor: .rect(.bounds), arrowEdge: popupArrowEdge) { mode in
-            PlayerPickerPopover(
-                mode: mode,
-                client: client,
-                onChoose: onChooseName
-            )
-            .presentationCompactAdaptation(.popover)
-            .presentationCornerRadius(12)
-        }
     }
 
     private var windButton: some View {
@@ -168,6 +169,6 @@ struct SeatCardView: View {
         onSetEast: {},
         onScore: {}
     )
-    .frame(width: 164, height: 120)
+    .frame(width: 164, height: SeatCardView.minimumHeight)
     .padding()
 }

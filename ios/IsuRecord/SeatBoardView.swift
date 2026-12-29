@@ -3,10 +3,14 @@ import SwiftUI
 struct SeatBoardView: View {
     @Binding var draft: GameDraft
     let availableHeight: CGFloat
-    var client: MavelyClient? = nil
-    var scorePreview: (seat: Int, score: Int)? = nil
+    var compact = false
     var registrationControls: RegistrationControls?
     var onCamera: (() -> Void)? = nil
+    var onNewGame: (() -> Void)? = nil
+    var onReload: (() -> Void)? = nil
+    var isReloading = false
+    var onName: (Int, PlayerPickerMode) -> Void = { _, _ in }
+    var onExtras: (Int) -> Void = { _ in }
     let onScore: (Int) -> Void
 
     struct RegistrationControls {
@@ -41,18 +45,6 @@ struct SeatBoardView: View {
             .disabled(!settingsEnabled)
         }
     }
-    @State private var popupSeat: Int?
-    @State private var extrasSeat: ExtraSeat?
-    @State private var nameChange: NameChange?
-
-    private struct ExtraSeat: Identifiable { let id: Int }
-
-    private struct NameChange {
-        let seat: Int
-        let name: String
-    }
-    @State private var popupMode: PlayerPickerMode?
-
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @GestureState private var touching = false
     @State private var pressedSeat: Int?
@@ -67,8 +59,6 @@ struct SeatBoardView: View {
         var settling = false
     }
 
-    // Arrow edges face the physical cards: bottom, right, top, left.
-    private let popupArrowEdges: [Edge] = [.bottom, .trailing, .top, .leading]
     private let rowGap: CGFloat = 8
     private let columnGap: CGFloat = 12
 
@@ -77,32 +67,44 @@ struct SeatBoardView: View {
     }
 
     var body: some View {
-        let rowHeight = max(100, (availableHeight - 2 * rowGap) / 3)
+        let stackGap = compact ? 4.0 : rowGap
+        let rowCount = compact ? 2.0 : 3.0
+        let rowHeight = max(SeatCardView.minimumHeight, (availableHeight - (rowCount - 1) * stackGap) / rowCount)
+        let boardHeight = rowCount * rowHeight + (rowCount - 1) * stackGap
+        let compactControlsBottom = 1.5 * rowHeight + stackGap / 2 + 46
 
         GeometryReader { geometry in
-            let frames = seatFrames(width: geometry.size.width, rowHeight: rowHeight)
+            let frames = seatFrames(width: geometry.size.width, rowHeight: rowHeight, gap: stackGap)
+            let leftX = compact ? frames[3].midX : frames[2].minX / 2
+            let rightX = compact ? frames[1].midX : (frames[2].maxX + geometry.size.width) / 2
+            let upperY = compact ? frames[1].minY / 2 : frames[2].midY
+            let lowerY = compact ? frames[1].maxY + 26 : frames[0].midY
+
             if let registrationControls {
-                let upperCard = frames[2]
                 registrationControls.modeLabel
-                    .frame(maxWidth: upperCard.minX)
-                    .position(x: upperCard.minX / 2, y: upperCard.midY)
+                    .frame(maxWidth: compact ? frames[3].width : frames[2].minX)
+                    .position(x: leftX, y: upperY)
                 registrationControls.settingsButton
-                    .position(x: (upperCard.maxX + geometry.size.width) / 2, y: upperCard.midY)
+                    .position(x: rightX, y: upperY)
             }
             if let onCamera {
-                let lowerCard = frames[0]
-                Button(action: onCamera) {
-                    Image(systemName: "camera")
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(Color.black)
-                        .frame(width: 44, height: 44)
-                        .background(.white, in: RoundedRectangle(cornerRadius: 10))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("점수 스캔")
-                .position(x: (lowerCard.maxX + geometry.size.width) / 2, y: lowerCard.midY)
+                cornerButton("camera", label: "점수 스캔", action: onCamera)
+                    .position(x: leftX, y: compact ? frames[3].maxY + 26 : lowerY)
             }
+            if onReload != nil || onNewGame != nil {
+                let buttonLayout = compact ? AnyLayout(HStackLayout(spacing: 4)) : AnyLayout(VStackLayout(spacing: 4))
+                buttonLayout {
+                    if let onReload {
+                        cornerButton("arrow.clockwise", label: "최근 대국 작사 불러오기", action: onReload)
+                            .disabled(isReloading)
+                    }
+                    if let onNewGame {
+                        cornerButton("plus", label: "새 대국", action: onNewGame)
+                    }
+                }
+                .position(x: rightX, y: lowerY)
+            }
+
             ForEach(frames.indices, id: \.self) { seat in
                 let lifted = drag?.source == seat
                 let destination = drag?.target == seat ? drag?.source ?? seat : seat
@@ -111,26 +113,14 @@ struct SeatBoardView: View {
 
                 let player = draft.players[seat]
                 SeatCardView(
-                    player: GameDraft.Player(name: player.name, score: scorePreview?.seat == destination ? scorePreview?.score : draft.players[destination].score, gifts: player.gifts, yakumans: player.yakumans),
+                    player: GameDraft.Player(name: player.name, score: draft.players[destination].score, gifts: player.gifts, yakumans: player.yakumans, stars: player.stars),
                     wind: draft.wind(at: destination),
                     onSetEast: { if drag == nil { draft.setEast(at: seat) } },
                     onScore: { if drag == nil { onScore(seat) } },
-                    onExtras: { if drag == nil { extrasSeat = ExtraSeat(id: seat) } },
-                    popupArrowEdge: popupArrowEdges[destination],
+                    onExtras: { if drag == nil { onExtras(seat) } },
                     onTouch: touchGesture(for: seat, frames: frames) { openPicker(.recent, for: seat) },
                     onNameTouch: touchGesture(for: seat, frames: frames) { openPicker(.recent, for: seat) },
                     onName: { openPicker($0, for: seat) },
-                    popup: pickerBinding(for: seat),
-                    client: client,
-                    onChooseName: { name in
-                        if !player.name.isEmpty && name != player.name && (!player.gifts.isEmpty || !player.yakumans.isEmpty) {
-                            nameChange = NameChange(seat: seat, name: name)
-                        } else {
-                            draft.players[seat].name = name
-                        }
-                        popupMode = nil
-                        popupSeat = nil
-                    },
                     isLifted: lifted,
                     isSwapCandidate: !lifted && drag?.target == seat
                 )
@@ -139,45 +129,41 @@ struct SeatBoardView: View {
                 .zIndex(lifted ? 1 : 0)
             }
         }
-        .frame(height: 3 * rowHeight + 2 * rowGap)
+        .frame(height: compact && onNewGame != nil ? max(boardHeight, compactControlsBottom) : boardHeight)
         .coordinateSpace(name: "seatBoard")
         .onChange(of: touching) { _, active in
             if !active, drag?.settling != true { cancelTouch() }
         }
         .onDisappear { cancelTouch() }
-        .sheet(item: $extrasSeat) { selection in
-            let seat = selection.id
-            let player = draft.players[seat]
-            PlayerExtrasView(
-                name: player.name.isEmpty ? draft.wind(at: seat).seatName : player.name,
-                gifts: player.gifts,
-                yakumans: player.yakumans,
-                client: client
-            ) { gifts, yakumans in
-                draft.players[seat].gifts = gifts
-                draft.players[seat].yakumans = yakumans
-            }
-        }
-        .alert("작사를 바꿀까요?", isPresented: Binding(
-            get: { nameChange != nil },
-            set: { if !$0 { nameChange = nil } }
-        ), presenting: nameChange) { change in
-            Button("취소", role: .cancel) {}
-            Button("변경", role: .destructive) {
-                draft.players[change.seat].name = change.name
-                draft.players[change.seat].gifts = []
-                draft.players[change.seat].yakumans = []
-            }
-        } message: { _ in
-            Text("이 작사에게 추가한 후원·역만을 현재 초안에서 지웁니다.")
-        }
     }
 
-    private func seatFrames(width: CGFloat, rowHeight: CGFloat) -> [CGRect] {
-        let cardWidth = min(224, max(0, (width - columnGap) / 2))
+    private func cornerButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(Color.black)
+                .frame(width: 44, height: 40)
+                .background(.white, in: RoundedRectangle(cornerRadius: 10))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private func seatFrames(width: CGFloat, rowHeight: CGFloat, gap: CGFloat) -> [CGRect] {
+        let columns = compact ? 3.0 : 2.0
+        let cardWidth = min(224, max(0, (width - (columns - 1) * columnGap) / columns))
         let centerX = (width - cardWidth) / 2
-        let secondRow = rowHeight + rowGap
+        let secondRow = rowHeight + gap
         // Physical seats are bottom, right, top, left.
+        if compact {
+            return [
+                CGRect(x: centerX, y: secondRow, width: cardWidth, height: rowHeight),
+                CGRect(x: centerX + cardWidth + columnGap, y: secondRow / 2, width: cardWidth, height: rowHeight),
+                CGRect(x: centerX, y: 0, width: cardWidth, height: rowHeight),
+                CGRect(x: centerX - cardWidth - columnGap, y: secondRow / 2, width: cardWidth, height: rowHeight)
+            ]
+        }
         return [
             CGRect(x: centerX, y: 2 * secondRow, width: cardWidth, height: rowHeight),
             CGRect(x: (width + columnGap) / 2, y: secondRow, width: cardWidth, height: rowHeight),
@@ -188,19 +174,7 @@ struct SeatBoardView: View {
 
     private func openPicker(_ mode: PlayerPickerMode, for seat: Int) {
         guard drag == nil else { return }
-        popupSeat = seat
-        popupMode = mode
-    }
-
-    private func pickerBinding(for seat: Int) -> Binding<PlayerPickerMode?> {
-        Binding(
-            get: { popupSeat == seat ? popupMode : nil },
-            set: { value in
-                guard popupSeat == seat else { return }
-                popupMode = value
-                if value == nil { popupSeat = nil }
-            }
-        )
+        onName(seat, mode)
     }
 
     private func touchGesture(for seat: Int, frames: [CGRect], onTap: @escaping () -> Void) -> AnyGesture<DragGesture.Value> {

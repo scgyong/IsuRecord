@@ -1,4 +1,4 @@
-struct GameDraft {
+struct GameDraft: Equatable {
     static let startingScore = 25_000
     static let requiredTotal = 100_000
 
@@ -23,11 +23,12 @@ struct GameDraft {
         let name: String
     }
 
-    struct Player {
+    struct Player: Equatable {
         var name = ""
         var score: Int? = GameDraft.startingScore
         var gifts: [Extra] = []
         var yakumans: [Extra] = []
+        var stars = 0
 
         var extrasLabel: String {
             gifts.isEmpty && yakumans.isEmpty ? "역만 / 후원" : "역만 \(yakumans.count) / 후원 \(gifts.count)"
@@ -43,20 +44,21 @@ struct GameDraft {
         players.allSatisfy { $0.score == Self.startingScore }
     }
 
-    mutating func resetAfterRegistration() {
+    mutating func startNewGame() {
         players = Array(repeating: Player(), count: Wind.allCases.count)
         deposit = 0
     }
 
-    mutating func fillEmptyNames(from namesByWind: [Wind: String]) {
-        guard players.allSatisfy({ $0.name.isEmpty }),
-              namesByWind.count == Wind.allCases.count,
+    mutating func startNewGame(with namesByWind: [Wind: String]) -> Bool {
+        guard namesByWind.count == Wind.allCases.count,
               namesByWind.values.allSatisfy({ !$0.isEmpty }),
-              Set(namesByWind.values).count == Wind.allCases.count else { return }
+              Set(namesByWind.values).count == Wind.allCases.count else { return false }
 
+        startNewGame()
         for seat in players.indices {
             players[seat].name = namesByWind[wind(at: seat)] ?? ""
         }
+        return true
     }
 
     var total: Int? {

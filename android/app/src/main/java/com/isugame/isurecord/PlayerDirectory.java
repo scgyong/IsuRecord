@@ -40,12 +40,8 @@ final class PlayerDirectory {
     List<String> members() { return cached("members"); }
     List<String> recent() { return cached("recent"); }
 
-    org.json.JSONObject latestSeats() {
-        try {
-            return new JSONObject(cache.getString("latestSeats", "{}"));
-        } catch (JSONException error) {
-            return new JSONObject();
-        }
+    void pruneRecentRegistrations() {
+        registrations.reconcile(new JSONArray());
     }
 
     void refresh() {
@@ -73,41 +69,43 @@ final class PlayerDirectory {
 
     }
 
-    void refreshRecent() {
-        registrations.reconcile(new JSONArray());
+    private void refreshRecent() {
+        pruneRecentRegistrations();
         if (!NETWORK_ENABLED) return;
-        if (expired("recent", 10)) {
-            try {
-                JSONArray rows = new JSONObject(get(gamePath(5, null))).getJSONArray("results");
-                registrations.reconcile(rows);
-                Set<String> names = new LinkedHashSet<>();
-                for (int i = 0; i < rows.length(); i++) {
-                    JSONObject game = rows.getJSONObject(i);
-                    for (int seat = 1; seat <= 4; seat++) {
-                        String name = game.optString("name_" + seat, "");
-                        if (!name.isEmpty()) names.add(name);
-                    }
-                }
-                JSONObject latest = new JSONObject();
-                if (rows.length() > 0) {
-                    JSONObject game = rows.getJSONObject(0);
-                    for (int seat = 1; seat <= 4; seat++) {
-                        String wind = game.optString("wind_" + seat, "");
-                        String name = game.optString("name_" + seat, "").trim();
-                        if (!wind.isEmpty() && !name.isEmpty() && !latest.has(wind)) {
-                            latest.put(wind, name);
-                        }
-                    }
-                }
-                cache.edit().putString("latestSeats", latest.toString()).apply();
-                save("recent", new ArrayList<>(names));
-                Log.d(TAG, "최근 대국 조회 완료 " + rows.length() + "건");
-            } catch (IOException | JSONException error) {
-                Log.w(TAG, "최근 대국 갱신 실패: " + error.getClass().getSimpleName());
-            }
-        } else {
+        if (!expired("recent", 10)) {
             Log.d(TAG, "최근 대국 캐시");
+            return;
         }
+        try {
+            fetchLatestSeats();
+        } catch (IOException | JSONException error) {
+            Log.w(TAG, "최근 대국 갱신 실패: " + error.getClass().getSimpleName());
+        }
+    }
+
+    JSONObject fetchLatestSeats() throws IOException, JSONException {
+        JSONArray rows = new JSONObject(get(gamePath(5, null))).getJSONArray("results");
+        registrations.reconcile(rows);
+        Set<String> names = new LinkedHashSet<>();
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject game = rows.getJSONObject(i);
+            for (int seat = 1; seat <= 4; seat++) {
+                String name = game.optString("name_" + seat, "");
+                if (!name.isEmpty()) names.add(name);
+            }
+        }
+        JSONObject latest = new JSONObject();
+        if (rows.length() > 0) {
+            JSONObject game = rows.getJSONObject(0);
+            for (int seat = 1; seat <= 4; seat++) {
+                String wind = game.optString("wind_" + seat, "");
+                String name = game.optString("name_" + seat, "").trim();
+                if (!wind.isEmpty() && !name.isEmpty() && !latest.has(wind)) latest.put(wind, name);
+            }
+        }
+        save("recent", new ArrayList<>(names));
+        Log.d(TAG, "최근 대국 조회 완료 " + rows.length() + "건");
+        return latest;
     }
 
     java.util.Map<String, String> latestDates(List<String> candidates) {
