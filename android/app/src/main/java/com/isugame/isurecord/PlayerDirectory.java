@@ -10,6 +10,7 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -28,15 +29,27 @@ final class PlayerDirectory {
     private static final String INITIALS = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
     private static final long MINUTE = 60_000;
     private final SharedPreferences cache;
+    private final RecentRegistrations registrations;
 
     PlayerDirectory(Context context) {
         cache = context.getSharedPreferences("mavely_directory", Context.MODE_PRIVATE);
+        registrations = new RecentRegistrations(context);
     }
 
     List<String> members() { return cached("members"); }
     List<String> recent() { return cached("recent"); }
 
+    org.json.JSONObject latestSeats() {
+        try {
+            return new JSONObject(cache.getString("latestSeats", "{}"));
+        } catch (JSONException error) {
+            return new JSONObject();
+        }
+    }
+
     void refresh() {
+        refreshRecent();
+
         if (expired("members", 30)) {
             try {
                 JSONArray rows = new JSONArray(get("/api/members/"));
@@ -56,9 +69,14 @@ final class PlayerDirectory {
             Log.d(TAG, "작사 목록 캐시");
         }
 
+    }
+
+    void refreshRecent() {
+        registrations.reconcile(new JSONArray());
         if (expired("recent", 10)) {
             try {
                 JSONArray rows = new JSONObject(get(gamePath(5, null))).getJSONArray("results");
+                registrations.reconcile(rows);
                 Set<String> names = new LinkedHashSet<>();
                 for (int i = 0; i < rows.length(); i++) {
                     JSONObject game = rows.getJSONObject(i);
@@ -67,6 +85,18 @@ final class PlayerDirectory {
                         if (!name.isEmpty()) names.add(name);
                     }
                 }
+                JSONObject latest = new JSONObject();
+                if (rows.length() > 0) {
+                    JSONObject game = rows.getJSONObject(0);
+                    for (int seat = 1; seat <= 4; seat++) {
+                        String wind = game.optString("wind_" + seat, "");
+                        String name = game.optString("name_" + seat, "").trim();
+                        if (!wind.isEmpty() && !name.isEmpty() && !latest.has(wind)) {
+                            latest.put(wind, name);
+                        }
+                    }
+                }
+                cache.edit().putString("latestSeats", latest.toString()).apply();
                 save("recent", new ArrayList<>(names));
                 Log.d(TAG, "최근 대국 조회 완료 " + rows.length() + "건");
             } catch (IOException | JSONException error) {
@@ -121,15 +151,64 @@ final class PlayerDirectory {
         return query.build().toString();
     }
 
+    List<PlayerExtrasDialog.Item> fetchExtras(boolean gifts, boolean reload) throws IOException, JSONException {
+        String key = gifts ? "giftCatalog" : "yakumanCatalog";
+        String cached = cache.getString(key, null);
+        if (!reload && cached != null) {
+            Log.d(TAG, key + " 목록 캐시");
+            return PlayerExtrasDialog.readItems(new JSONArray(cached));
+        }
+        String path = gifts ? "/api/gifts/?is_from_comment=true&is_public=true"
+                : "/api/awards/?is_from_comment=true";
+        try {
+            JSONArray raw = new JSONArray(get(path));
+            JSONArray valid = new JSONArray();
+            for (int i = 0; i < raw.length(); i++) {
+                JSONObject item = raw.getJSONObject(i);
+                if (!gifts || item.optBoolean("is_valid")) valid.put(item);
+            }
+            List<PlayerExtrasDialog.Item> items = PlayerExtrasDialog.readItems(valid);
+            Collator order = Collator.getInstance(Locale.KOREAN);
+            items.sort((a, b) -> order.compare(a.name, b.name));
+            cache.edit().putString(key, PlayerExtrasDialog.encodeItems(items).toString()).apply();
+            return items;
+        } catch (IOException | JSONException error) {
+            Log.w(TAG, "목록 조회 실패 " + key + " " + error.getClass().getSimpleName());
+            throw error;
+        }
+    }
+
+    boolean register(JSONObject body, int startingScore) throws IOException, JSONException {
+        JSONObject receipt = new JSONObject(request("/api/history/new/", body));
+        if (!"OK".equals(receipt.optString("message"))) throw new IOException("Registration rejected");
+        return registrations.save(receipt, body, startingScore);
+    }
+
     private static String get(String path) throws IOException {
+        return request(path, null);
+    }
+
+    private static String request(String path, JSONObject body) throws IOException {
         String route = path.split("\\?", 2)[0];
-        Log.d(TAG, "요청 GET " + route);
+        String method = body == null ? "GET" : "POST";
+        Log.d(TAG, "요청 " + method + " " + route);
         HttpURLConnection connection = (HttpURLConnection) new URL(API + path).openConnection();
         connection.setConnectTimeout(5000);
         connection.setReadTimeout(5000);
         try {
+            if (body != null) {
+                connection.setInstanceFollowRedirects(false);
+                connection.setRequestMethod(method);
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/json");
+                byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
+                connection.setFixedLengthStreamingMode(payload.length);
+                try (OutputStream output = connection.getOutputStream()) {
+                    output.write(payload);
+                }
+            }
             int status = connection.getResponseCode();
-            Log.d(TAG, "응답 GET " + route + " HTTP " + status);
+            Log.d(TAG, "응답 " + method + " " + route + " HTTP " + status);
             if (status < 200 || status >= 300) throw new IOException("HTTP " + status);
             try (InputStream input = connection.getInputStream();
                  ByteArrayOutputStream output = new ByteArrayOutputStream()) {
@@ -140,6 +219,9 @@ final class PlayerDirectory {
                 Log.d(TAG, "응답 본문 " + output.size() + " bytes");
                 return new String(output.toByteArray(), StandardCharsets.UTF_8);
             }
+        } catch (IOException error) {
+            Log.w(TAG, "요청 실패 " + method + " " + route + " " + error.getClass().getSimpleName());
+            throw error;
         } finally {
             connection.disconnect();
         }

@@ -18,9 +18,20 @@ struct GameDraft {
         }
     }
 
+    struct Extra: Codable, Identifiable, Hashable {
+        let id: Int
+        let name: String
+    }
+
     struct Player {
         var name = ""
         var score: Int? = GameDraft.startingScore
+        var gifts: [Extra] = []
+        var yakumans: [Extra] = []
+
+        var extrasLabel: String {
+            gifts.isEmpty && yakumans.isEmpty ? "역만 / 후원" : "역만 \(yakumans.count) / 후원 \(gifts.count)"
+        }
     }
 
     // Physical positions in order from the near edge toward the right.
@@ -67,9 +78,11 @@ struct GameDraft {
     }
 
     mutating func swapPlayerNames(at first: Int, and second: Int) {
-        let firstName = players[first].name
-        players[first].name = players[second].name
-        players[second].name = firstName
+        let firstScore = players[first].score
+        let secondScore = players[second].score
+        players.swapAt(first, second)
+        players[first].score = firstScore
+        players[second].score = secondScore
     }
 
     mutating func setEast(at position: Int) {

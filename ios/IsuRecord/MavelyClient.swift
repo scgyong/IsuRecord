@@ -16,10 +16,12 @@ actor MavelyClient {
 
         let id: Int
         let date: String?
+        let createdAt: String?
         let seats: [Seat]
 
         private enum CodingKeys: String, CodingKey {
             case id, date
+            case createdAt = "created_at"
             case name1 = "name_1", name2 = "name_2", name3 = "name_3", name4 = "name_4"
             case wind1 = "wind_1", wind2 = "wind_2", wind3 = "wind_3", wind4 = "wind_4"
         }
@@ -28,6 +30,7 @@ actor MavelyClient {
             let fields = try decoder.container(keyedBy: CodingKeys.self)
             id = try fields.decode(Int.self, forKey: .id)
             date = try fields.decodeIfPresent(String.self, forKey: .date)
+            createdAt = try fields.decodeIfPresent(String.self, forKey: .createdAt)
             seats = try zip(
                 [CodingKeys.name1, .name2, .name3, .name4],
                 [CodingKeys.wind1, .wind2, .wind3, .wind4]
@@ -150,21 +153,26 @@ actor MavelyClient {
         return date
     }
 
-    enum RegistrationResult {
-        case simulated
-        case saved
+    func reconcileRecentRegistrations(with games: [RecentGame] = []) {
+        var dates: [Int: String] = [:]
+        for game in games { dates[game.id] = game.createdAt }
+        RecentRegistrations().reconcile(serverDates: dates)
     }
 
-    func register(_ registration: MavelyGameRegistration) async throws -> RegistrationResult {
+    enum RegistrationResult {
+        case simulated
+        case saved(editableReceiptStored: Bool)
+    }
+
+    func register(_ registration: MavelyGameRegistration, live: Bool) async throws -> RegistrationResult {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         let body = try encoder.encode(registration)
 
-        #if MAVELY_LIVE_REGISTRATION
-        struct RegistrationResponse: Decodable {
-            let message: String?
+        guard live else {
+            print("[Mavely] 모의 등록 JSON\n" + String(decoding: body, as: UTF8.self))
+            return .simulated
         }
-
         let url = baseURL.appending(path: "/api/history/new/", directoryHint: .isDirectory)
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -172,15 +180,53 @@ actor MavelyClient {
         request.httpBody = body
 
         let (data, response) = try await loggedData(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-              try JSONDecoder().decode(RegistrationResponse.self, from: data).message == "OK" else {
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw URLError(.badServerResponse)
         }
-        return .saved
-        #else
-        print("[Mavely] 모의 등록 JSON\n" + String(decoding: body, as: UTF8.self))
-        return .simulated
-        #endif
+        let receipt = try JSONDecoder().decode(MavelyRegistrationReceipt.self, from: data)
+        guard receipt.message == "OK" else { throw URLError(.badServerResponse) }
+        let stored = RecentRegistrations().save(receipt: receipt, registration: registration)
+        return .saved(editableReceiptStored: stored)
+    }
+
+    enum ExtrasCatalog: String {
+        case gifts, awards
+    }
+
+    private struct ExtraRow: Decodable {
+        let id: Int
+        let name: String
+        let isValid: Bool?
+
+        enum CodingKeys: String, CodingKey {
+            case id, name
+            case isValid = "is_valid"
+        }
+    }
+
+    func fetchExtras(_ catalog: ExtrasCatalog, reload: Bool = false) async throws -> [GameDraft.Extra] {
+        let cacheKey = "mavely.extras." + catalog.rawValue
+        if !reload, let data = directoryDefaults.data(forKey: cacheKey),
+           let items = try? JSONDecoder().decode([GameDraft.Extra].self, from: data) {
+            print("[Mavely] \(catalog.rawValue) 목록 캐시 \(items.count)건")
+            return items
+        }
+        var query = [URLQueryItem(name: "is_from_comment", value: "true")]
+        if catalog == .gifts { query.append(URLQueryItem(name: "is_public", value: "true")) }
+        let url = baseURL.appending(path: "/api/\(catalog.rawValue)/", directoryHint: .isDirectory)
+            .appending(queryItems: query)
+        var request = URLRequest(url: url)
+        if reload { request.cachePolicy = .reloadIgnoringLocalCacheData }
+        let (data, response) = try await loggedData(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        let rows = try JSONDecoder().decode([ExtraRow].self, from: data)
+        let items = rows.filter { catalog == .awards || $0.isValid == true }
+            .map { GameDraft.Extra(id: $0.id, name: $0.name) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        directoryDefaults.set(try JSONEncoder().encode(items), forKey: cacheKey)
+        return items
     }
 
     private func get<Response: Decodable>(_ url: URL) async throws -> Response {

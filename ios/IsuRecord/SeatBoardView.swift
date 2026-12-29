@@ -5,8 +5,51 @@ struct SeatBoardView: View {
     let availableHeight: CGFloat
     var client: MavelyClient? = nil
     var scorePreview: (seat: Int, score: Int)? = nil
+    var registrationControls: RegistrationControls?
     let onScore: (Int) -> Void
+
+    struct RegistrationControls {
+        let live: Bool
+        let settingsEnabled: Bool
+        let openSettings: () -> Void
+
+        var modeLabel: some View {
+            Text(live ? "실제\n등록" : "가상\n등록")
+                .font(.headline)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(live ? Color(red: 0.68, green: 0.20, blue: 0.10)
+                            : Color(red: 0.04, green: 0.32, blue: 0.27),
+                            in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityLabel(live ? "실제등록" : "가상등록")
+        }
+
+        var settingsButton: some View {
+            Button(action: openSettings) {
+                Image(systemName: "gearshape")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(Color.black)
+                    .frame(width: 44, height: 44)
+                    .background(.white, in: RoundedRectangle(cornerRadius: 10))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("설정")
+            .disabled(!settingsEnabled)
+        }
+    }
     @State private var popupSeat: Int?
+    @State private var extrasSeat: ExtraSeat?
+    @State private var nameChange: NameChange?
+
+    private struct ExtraSeat: Identifiable { let id: Int }
+
+    private struct NameChange {
+        let seat: Int
+        let name: String
+    }
     @State private var popupMode: PlayerPickerMode?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -37,17 +80,27 @@ struct SeatBoardView: View {
 
         GeometryReader { geometry in
             let frames = seatFrames(width: geometry.size.width, rowHeight: rowHeight)
+            if let registrationControls {
+                let upperCard = frames[2]
+                registrationControls.modeLabel
+                    .frame(maxWidth: upperCard.minX)
+                    .position(x: upperCard.minX / 2, y: upperCard.midY)
+                registrationControls.settingsButton
+                    .position(x: (upperCard.maxX + geometry.size.width) / 2, y: upperCard.midY)
+            }
             ForEach(frames.indices, id: \.self) { seat in
                 let lifted = drag?.source == seat
                 let destination = drag?.target == seat ? drag?.source ?? seat : seat
                 let frame = frames[lifted ? seat : destination]
                 let offset = lifted ? drag?.translation ?? .zero : .zero
 
+                let player = draft.players[seat]
                 SeatCardView(
-                    player: GameDraft.Player(name: draft.players[seat].name, score: scorePreview?.seat == destination ? scorePreview?.score : draft.players[destination].score),
+                    player: GameDraft.Player(name: player.name, score: scorePreview?.seat == destination ? scorePreview?.score : draft.players[destination].score, gifts: player.gifts, yakumans: player.yakumans),
                     wind: draft.wind(at: destination),
                     onSetEast: { if drag == nil { draft.setEast(at: seat) } },
                     onScore: { if drag == nil { onScore(seat) } },
+                    onExtras: { if drag == nil { extrasSeat = ExtraSeat(id: seat) } },
                     popupArrowEdge: popupArrowEdges[destination],
                     onTouch: touchGesture(for: seat, frames: frames) { openPicker(.recent, for: seat) },
                     onNameTouch: touchGesture(for: seat, frames: frames) { openPicker(.recent, for: seat) },
@@ -55,7 +108,11 @@ struct SeatBoardView: View {
                     popup: pickerBinding(for: seat),
                     client: client,
                     onChooseName: { name in
-                        draft.players[seat].name = name
+                        if !player.name.isEmpty && name != player.name && (!player.gifts.isEmpty || !player.yakumans.isEmpty) {
+                            nameChange = NameChange(seat: seat, name: name)
+                        } else {
+                            draft.players[seat].name = name
+                        }
                         popupMode = nil
                         popupSeat = nil
                     },
@@ -73,6 +130,32 @@ struct SeatBoardView: View {
             if !active, drag?.settling != true { cancelTouch() }
         }
         .onDisappear { cancelTouch() }
+        .sheet(item: $extrasSeat) { selection in
+            let seat = selection.id
+            let player = draft.players[seat]
+            PlayerExtrasView(
+                name: player.name.isEmpty ? draft.wind(at: seat).seatName : player.name,
+                gifts: player.gifts,
+                yakumans: player.yakumans,
+                client: client
+            ) { gifts, yakumans in
+                draft.players[seat].gifts = gifts
+                draft.players[seat].yakumans = yakumans
+            }
+        }
+        .alert("작사를 바꿀까요?", isPresented: Binding(
+            get: { nameChange != nil },
+            set: { if !$0 { nameChange = nil } }
+        ), presenting: nameChange) { change in
+            Button("취소", role: .cancel) {}
+            Button("변경", role: .destructive) {
+                draft.players[change.seat].name = change.name
+                draft.players[change.seat].gifts = []
+                draft.players[change.seat].yakumans = []
+            }
+        } message: { _ in
+            Text("이 작사에게 추가한 후원·역만을 현재 초안에서 지웁니다.")
+        }
     }
 
     private func seatFrames(width: CGFloat, rowHeight: CGFloat) -> [CGRect] {

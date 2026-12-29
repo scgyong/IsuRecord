@@ -87,13 +87,15 @@ final class PlayerPickerPopup {
         microphone = headerButton();
         header.addView(microphone, dp(44), dp(44));
         status = new TextView(activity);
-        status.setGravity(Gravity.CENTER_VERTICAL);
+        status.setGravity(Gravity.CENTER);
         status.setPadding(dp(6), 0, dp(6), 0);
         header.addView(status, new LinearLayout.LayoutParams(0, dp(44), 1));
         action = headerButton();
         header.addView(action, dp(44), dp(44));
         content.addView(header);
         transcript = new TextView(activity);
+        transcript.setGravity(Gravity.CENTER);
+        transcript.setTextColor(0xFF146653);
         content.addView(transcript);
         ScrollView scroll = new ScrollView(activity);
         rows = new LinearLayout(activity);

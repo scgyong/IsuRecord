@@ -5,6 +5,7 @@ struct SeatCardView: View {
     let wind: GameDraft.Wind
     let onSetEast: () -> Void
     let onScore: () -> Void
+    var onExtras: () -> Void = {}
     var popupArrowEdge: Edge = .bottom
     var onTouch: AnyGesture<DragGesture.Value>?
     var onNameTouch: AnyGesture<DragGesture.Value>?
@@ -23,7 +24,7 @@ struct SeatCardView: View {
     var body: some View {
         interactiveFace
             .overlay {
-                VStack(spacing: 8) {
+                VStack(spacing: 3) {
                     HStack(alignment: .center, spacing: 8) {
                         windButton
                         Button(action: onScore) {
@@ -38,8 +39,19 @@ struct SeatCardView: View {
                         .accessibilityLabel("점수 조정")
                     }
                     nameRow.frame(maxHeight: .infinity)
+                    Button(action: onExtras) {
+                        Text(player.extrasLabel)
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .frame(maxWidth: .infinity, minHeight: 24)
+                            .background(controlInk.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
+                            .contentShape(Rectangle())
+                    }
+                    .foregroundStyle(controlInk)
+                    .buttonStyle(.plain)
                 }
-                .padding(10)
+                .padding(6)
             }
             .shadow(color: .black.opacity(isLifted ? 0.23 : 0), radius: 10, y: 5)
             .keyframeAnimator(initialValue: 0.0, trigger: isLifted && !reduceMotion) { view, angle in
@@ -95,7 +107,7 @@ struct SeatCardView: View {
             Button { onName(.voice) } label: {
                 Image(systemName: "mic")
                     .font(.body.weight(.semibold))
-                    .frame(width: 44, height: 44)
+                    .frame(width: 44, height: 24)
                     .background(controlInk.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
                     .contentShape(Rectangle())
             }
@@ -104,7 +116,7 @@ struct SeatCardView: View {
             if let onNameTouch {
                 Text(displayName)
                     .lineLimit(1)
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .frame(maxWidth: .infinity, minHeight: 24)
                     .contentShape(Rectangle())
                     .gesture(onNameTouch)
                     .accessibilityAddTraits(.isButton)
@@ -112,7 +124,7 @@ struct SeatCardView: View {
             } else {
                 Button(displayName) { onName(.recent) }
                     .lineLimit(1)
-                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .frame(maxWidth: .infinity, minHeight: 24)
             }
 
 

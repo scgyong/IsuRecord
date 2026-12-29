@@ -7,6 +7,9 @@ struct RecordView: View {
     @State private var wheelSeat: Int?
     @State private var wheelScore = 25_000
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("mavely.liveRegistration") private var liveRegistration = false
+    @State private var settingsOpen = false
+    @State private var pendingLiveRegistration = false
     @State private var isRegistering = false
     @State private var registrationNotice: RegistrationNotice?
 
@@ -44,7 +47,10 @@ struct RecordView: View {
             .toolbar(.hidden, for: .navigationBar)
             .task(id: scenePhase) {
                 guard scenePhase == .active, let client else { return }
-                guard let game = try? await client.fetchRecentGames().first,
+                await client.reconcileRecentRegistrations()
+                guard let games = try? await client.fetchRecentGames() else { return }
+                await client.reconcileRecentRegistrations(with: games)
+                guard let game = games.first,
                       !Task.isCancelled, !isRegistering else { return }
                 var namesByWind: [GameDraft.Wind: String] = [:]
                 for seat in game.seats {
@@ -53,6 +59,35 @@ struct RecordView: View {
                     namesByWind[wind] = name.trimmingCharacters(in: .whitespacesAndNewlines)
                 }
                 draft.fillEmptyNames(from: namesByWind)
+            }
+            .sheet(isPresented: $settingsOpen) {
+                NavigationStack {
+                    Form {
+                        Picker("등록 모드", selection: $pendingLiveRegistration) {
+                            Text("가상등록").tag(false)
+                            Text("실제등록").tag(true)
+                        }
+                        .pickerStyle(.inline)
+                        Text(pendingLiveRegistration
+                             ? "등록 버튼을 누르면 Mavely에 대국을 업로드해요."
+                             : "등록 JSON을 콘솔에 출력하고 가상으로 성공 처리해요.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    .navigationTitle("설정")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("취소") { settingsOpen = false }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("저장") {
+                                liveRegistration = pendingLiveRegistration
+                                settingsOpen = false
+                            }
+                        }
+                    }
+                }
             }
             .alert(item: $registrationNotice) { notice in
                 Alert(title: Text(notice.title), message: Text(notice.message))
@@ -101,7 +136,11 @@ struct RecordView: View {
             draft: $draft,
             availableHeight: availableHeight,
             client: client,
-            scorePreview: wheelSeat.map { (seat: $0, score: wheelScore) }
+            scorePreview: wheelSeat.map { (seat: $0, score: wheelScore) },
+            registrationControls: .init(live: liveRegistration, settingsEnabled: wheelSeat == nil && !isRegistering) {
+                pendingLiveRegistration = liveRegistration
+                settingsOpen = true
+            }
         ) { position in
             wheelScore = draft.players[position].score ?? 25_000
             withAnimation(wheelAnimation) { wheelSeat = position }
@@ -161,7 +200,7 @@ struct RecordView: View {
             Button {
                 Task { await registerGame() }
             } label: {
-                Text(isRegistering ? "등록 중…" : "등록")
+                Text(isRegistering ? "등록 중…" : liveRegistration ? "Mavely에 등록" : "가상등록")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
@@ -189,14 +228,18 @@ struct RecordView: View {
 
         do {
             let registration = try MavelyGameRegistration(draft: draft, playedAt: .now)
-            switch try await client.register(registration) {
+            switch try await client.register(registration, live: liveRegistration) {
             case .simulated:
                 registrationNotice = RegistrationNotice(
-                    title: "모의 등록 성공",
+                    title: "가상등록 성공",
                     message: "서버 전송 없이 완료했어요. 등록 JSON은 Xcode 콘솔에서 확인할 수 있어요."
                 )
-            case .saved:
-                registrationNotice = RegistrationNotice(title: "등록 성공", message: "Mavely에 대국을 등록했어요.")
+            case .saved(let receiptStored):
+                registrationNotice = RegistrationNotice(
+                    title: "등록 성공",
+                    message: receiptStored ? "Mavely에 대국을 등록했어요."
+                        : "대국은 등록됐지만 수정에 필요한 정보는 저장하지 못했어요."
+                )
             }
             draft.resetAfterRegistration()
         } catch let error as MavelyGameRegistration.DraftError {
