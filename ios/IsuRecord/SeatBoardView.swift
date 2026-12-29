@@ -3,7 +3,10 @@ import SwiftUI
 struct SeatBoardView: View {
     @Binding var draft: GameDraft
     let availableHeight: CGFloat
+    var client: MavelyClient? = nil
     let onEdit: (Int) -> Void
+    @State private var popupSeat: Int?
+    @State private var popupMode: PlayerPickerMode?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @GestureState private var touching = false
@@ -27,7 +30,7 @@ struct SeatBoardView: View {
     }
 
     var body: some View {
-        let rowHeight = max(72, (availableHeight - 2 * rowGap) / 3)
+        let rowHeight = max(100, (availableHeight - 2 * rowGap) / 3)
 
         GeometryReader { geometry in
             let frames = seatFrames(width: geometry.size.width, rowHeight: rowHeight)
@@ -42,7 +45,16 @@ struct SeatBoardView: View {
                     wind: draft.wind(at: destination),
                     onSetEast: { if drag == nil { draft.setEast(at: seat) } },
                     onEdit: { if drag == nil { onEdit(seat) } },
-                    onTouch: touchGesture(for: seat, frames: frames),
+                    onTouch: touchGesture(for: seat, frames: frames) { openPicker(.recent, for: seat) },
+                    onNameTouch: touchGesture(for: seat, frames: frames) { openPicker(.recent, for: seat) },
+                    onName: { openPicker($0, for: seat) },
+                    popup: pickerBinding(for: seat),
+                    client: client,
+                    onChooseName: { name in
+                        draft.players[seat].name = name
+                        popupMode = nil
+                        popupSeat = nil
+                    },
                     isLifted: lifted,
                     isSwapCandidate: !lifted && drag?.target == seat
                 )
@@ -72,12 +84,29 @@ struct SeatBoardView: View {
         ]
     }
 
-    private func touchGesture(for seat: Int, frames: [CGRect]) -> AnyGesture<DragGesture.Value> {
+    private func openPicker(_ mode: PlayerPickerMode, for seat: Int) {
+        guard drag == nil else { return }
+        popupSeat = seat
+        popupMode = mode
+    }
+
+    private func pickerBinding(for seat: Int) -> Binding<PlayerPickerMode?> {
+        Binding(
+            get: { popupSeat == seat ? popupMode : nil },
+            set: { value in
+                guard popupSeat == seat else { return }
+                popupMode = value
+                if value == nil { popupSeat = nil }
+            }
+        )
+    }
+
+    private func touchGesture(for seat: Int, frames: [CGRect], onTap: @escaping () -> Void) -> AnyGesture<DragGesture.Value> {
         AnyGesture(
             DragGesture(minimumDistance: 0, coordinateSpace: .named("seatBoard"))
                 .updating($touching) { _, state, _ in state = true }
                 .onChanged { value in updateTouch(seat, translation: value.translation, frames: frames) }
-                .onEnded { value in finishTouch(seat, translation: value.translation, frames: frames) }
+                .onEnded { value in finishTouch(seat, translation: value.translation, frames: frames, onTap: onTap) }
         )
     }
 
@@ -128,7 +157,7 @@ struct SeatBoardView: View {
         return target
     }
 
-    private func finishTouch(_ seat: Int, translation: CGSize, frames: [CGRect]) {
+    private func finishTouch(_ seat: Int, translation: CGSize, frames: [CGRect], onTap: () -> Void) {
         guard pressedSeat == seat, drag?.settling != true else { return }
         updateTouch(seat, translation: translation, frames: frames)
         holdTask?.cancel()
@@ -136,7 +165,7 @@ struct SeatBoardView: View {
         pressedSeat = nil
 
         guard let active = drag else {
-            onEdit(seat)
+            onTap()
             return
         }
 

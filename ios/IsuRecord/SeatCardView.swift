@@ -6,6 +6,11 @@ struct SeatCardView: View {
     let onSetEast: () -> Void
     let onEdit: () -> Void
     var onTouch: AnyGesture<DragGesture.Value>?
+    var onNameTouch: AnyGesture<DragGesture.Value>?
+    var onName: (PlayerPickerMode) -> Void = { _ in }
+    var popup: Binding<PlayerPickerMode?> = .constant(nil)
+    var client: MavelyClient?
+    var onChooseName: (String) -> Void = { _ in }
     var isLifted = false
     var isSwapCandidate = false
 
@@ -13,6 +18,13 @@ struct SeatCardView: View {
 
     var body: some View {
         interactiveFace
+            .overlay {
+                VStack(spacing: 8) {
+                    Color.clear.frame(height: 27).allowsHitTesting(false)
+                    nameRow.frame(maxHeight: .infinity)
+                }
+                .padding(10)
+            }
             .overlay(alignment: .topLeading) {
                 windButton.padding(10)
             }
@@ -35,10 +47,10 @@ struct SeatCardView: View {
         if let onTouch {
             cardFace
                 .accessibilityAddTraits(.isButton)
-                .accessibilityAction { onEdit() }
+                .accessibilityAction { onName(.recent) }
                 .gesture(onTouch)
         } else {
-            Button(action: onEdit) { cardFace }
+            Button { onName(.recent) } label: { cardFace }
                 .buttonStyle(.plain)
         }
     }
@@ -52,9 +64,7 @@ struct SeatCardView: View {
                     .frame(maxWidth: .infinity)
             }
 
-            Text(player.name.isEmpty ? wind.seatName : player.name)
-                .foregroundStyle(.teal)
-                .frame(maxHeight: .infinity)
+            Color.clear.frame(maxHeight: .infinity)
         }
         .padding(10)
         .frame(maxWidth: 224, maxHeight: .infinity)
@@ -67,8 +77,67 @@ struct SeatCardView: View {
                 )
         }
         .contentShape(Rectangle())
-        .accessibilityLabel("\(wind.rawValue) 작사 편집")
+        .accessibilityLabel("\(wind.rawValue) 작사 검색")
         .accessibilityValue("\(player.name.isEmpty ? "작사 미선택" : player.name), 점수 \(player.score.map(String.init) ?? "미입력")")
+    }
+
+    private var displayName: String {
+        player.name.isEmpty ? wind.seatName : player.name
+    }
+
+    private var nameRow: some View {
+        HStack(spacing: 3) {
+            Button { onName(.voice) } label: {
+                Image(systemName: "mic")
+                    .frame(width: 44, height: 44)
+                    .background(Color.teal.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("음성으로 작사 찾기")
+
+            if let onNameTouch {
+                Text(displayName)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+                    .gesture(onNameTouch)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { onName(.recent) }
+            } else {
+                Button(displayName) { onName(.recent) }
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+
+            Button(action: onEdit) {
+                Image(systemName: "ellipsis.circle")
+                    .frame(width: 44, height: 44)
+                    .background(Color.teal.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("작사 상세 편집")
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.teal)
+        .popover(item: popup, attachmentAnchor: .rect(.bounds), arrowEdge: popupArrowEdge) { mode in
+            PlayerPickerPopover(
+                mode: mode,
+                client: client,
+                onChoose: onChooseName
+            )
+            .presentationCompactAdaptation(.popover)
+            .presentationCornerRadius(12)
+        }
+    }
+
+    private var popupArrowEdge: Edge {
+        // The arrow is on the side of the bubble facing the card.
+        switch wind {
+        case .east: return .bottom
+        case .south: return .trailing
+        case .west: return .top
+        case .north: return .leading
+        }
     }
 
     private var windButton: some View {

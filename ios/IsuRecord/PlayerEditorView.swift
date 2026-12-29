@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PlayerEditorView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @State private var name: String
     @State private var score: String
 
@@ -11,6 +12,7 @@ struct PlayerEditorView: View {
     @State private var members: [MavelyClient.Member]?
     @State private var recentFailed = false
     @State private var membersFailed = false
+    @State private var latestGameDates: [String: String] = [:]
 
     private let client: MavelyClient?
     let onSave: (GameDraft.Player) -> Void
@@ -41,7 +43,10 @@ struct PlayerEditorView: View {
                 }
             }
             .navigationDestination(isPresented: $choosingName) { namePicker }
-            .task { await loadRecentNames() }
+            .task(id: scenePhase) {
+                guard scenePhase == .active || client == nil else { return }
+                await loadRecentNames()
+            }
             .task { await loadMembers() }
             .navigationTitle("작사 편집")
             .toolbar {
@@ -51,7 +56,7 @@ struct PlayerEditorView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("완료") {
                         onSave(GameDraft.Player(
-                            name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                            name: name,
                             score: parsedScore
                         ))
                     }
@@ -63,33 +68,17 @@ struct PlayerEditorView: View {
 
     private var namePicker: some View {
         List {
-            Section("직접 입력") {
-                TextField("작사 이름", text: $name)
-            }
-            Section("최근 작사") {
-                if recentFailed {
-                    Button("최근 작사 다시 불러오기") { Task { await loadRecentNames() } }
-                } else if let recentNames {
-                    let matches = recentNames.filter(matchesQuery)
-                    if matches.isEmpty {
-                        Text("표시할 최근 작사가 없어요").foregroundStyle(.secondary)
-                    }
-                    ForEach(matches, id: \.self) { candidate in
-                        nameChoice(candidate)
-                    }
-                } else {
-                    ProgressView()
-                }
+            if search.isEmpty {
+                recentSection
             }
             Section("전체 작사") {
                 if membersFailed {
                     Button("전체 작사 다시 불러오기") { Task { await loadMembers() } }
-                } else if let members {
-                    let matches = members.filter { matchesQuery($0.name) }
-                    if matches.isEmpty {
+                } else if members != nil {
+                    if matchingMembers.isEmpty {
                         Text("표시할 작사가 없어요").foregroundStyle(.secondary)
                     }
-                    ForEach(matches) { member in
+                    ForEach(matchingMembers) { member in
                         nameChoice(member.name)
                     }
                 } else {
@@ -98,7 +87,80 @@ struct PlayerEditorView: View {
             }
         }
         .navigationTitle("작사 선택")
-        .searchable(text: $query, prompt: "작사 검색")
+        .searchable(text: $query, prompt: "이름 또는 초성 검색")
+        .task(id: latestLookupNames) {
+            let names = latestLookupNames
+            latestGameDates = [:]
+            guard !names.isEmpty, let client else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(250))
+                let dates = await client.latestGameDates(for: names)
+                try Task.checkCancellation()
+                latestGameDates = dates
+            } catch {
+                // A new query replaced these candidates.
+            }
+        }
+    }
+
+    private var recentSection: some View {
+        Section("최근 작사") {
+            if recentFailed {
+                Button("최근 작사 다시 불러오기") { Task { await loadRecentNames() } }
+            } else if let recentNames, let members {
+                let rosterNames = Set(members.map(\.name))
+                let matches = recentNames.filter { rosterNames.contains($0) }
+                if matches.isEmpty {
+                    Text("표시할 최근 작사가 없어요").foregroundStyle(.secondary)
+                }
+                ForEach(matches, id: \.self) { candidate in
+                    nameChoice(candidate)
+                }
+            } else if membersFailed {
+                Text("전체 작사 목록을 불러오면 최근 작사를 선택할 수 있어요.")
+                    .foregroundStyle(.secondary)
+            } else {
+                ProgressView()
+            }
+        }
+    }
+
+    private var search: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var searchMatches: [MavelyClient.Member] {
+        (members ?? []).filter { matchesQuery($0.name) }
+    }
+
+    private var latestLookupNames: [String] {
+        guard !search.isEmpty, let recentNames else { return [] }
+        let matches = searchMatches
+        guard (2...3).contains(matches.count) else { return [] }
+
+        let missing = Set(matches.map(\.name)).subtracting(recentNames)
+        return missing.count >= 2 ? missing.sorted() : []
+    }
+
+    private var matchingMembers: [MavelyClient.Member] {
+        let matches = searchMatches
+        guard !search.isEmpty, let recentNames else { return matches }
+
+        let recentOrder = Dictionary(uniqueKeysWithValues: recentNames.enumerated().map {
+            ($0.element, $0.offset)
+        })
+        return matches.sorted { left, right in
+            let leftRank = recentOrder[left.name]
+            let rightRank = recentOrder[right.name]
+            if (leftRank != nil) != (rightRank != nil) { return leftRank != nil }
+            guard (2...3).contains(matches.count) else { return false }
+            if let leftRank, let rightRank { return leftRank < rightRank }
+
+            // Mavely returns consistently formatted, sortable local date strings.
+            let leftDate = latestGameDates[left.name] ?? ""
+            let rightDate = latestGameDates[right.name] ?? ""
+            return leftDate > rightDate
+        }
     }
 
     private func nameChoice(_ candidate: String) -> some View {
@@ -117,17 +179,18 @@ struct PlayerEditorView: View {
     }
 
     private func matchesQuery(_ candidate: String) -> Bool {
-        query.isEmpty || candidate.localizedCaseInsensitiveContains(query)
+        PlayerNameSearch.matches(candidate, query: search)
     }
 
     private func loadRecentNames() async {
         guard let client else {
-            recentNames = ["작사 예시"]
+            recentNames = ["김두리", "김두리z"]
             return
         }
         recentFailed = false
         do {
             let games = try await client.fetchRecentGames()
+            try Task.checkCancellation()
             var seen = Set<String>()
             recentNames = games.flatMap(\.seats).compactMap { seat in
                 guard let name = seat.name?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -141,7 +204,7 @@ struct PlayerEditorView: View {
 
     private func loadMembers() async {
         guard let client else {
-            members = [.init(id: 1, name: "작사 예시")]
+            members = [.init(id: 1, name: "김두리"), .init(id: 2, name: "김두리z")]
             return
         }
         membersFailed = false
@@ -162,7 +225,7 @@ struct PlayerEditorView: View {
 
 #Preview("작사 편집") {
     PlayerEditorView(
-        player: GameDraft.Player(name: "작사 예시", score: 25_800),
+        player: GameDraft.Player(name: "김두리", score: 25_800),
         client: nil,
         onSave: { _ in }
     )

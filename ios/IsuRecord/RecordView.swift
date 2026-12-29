@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RecordView: View {
     var client: MavelyClient? = .shared
+    @Environment(\.scenePhase) private var scenePhase
     @State private var draft = GameDraft()
     @State private var editing: SeatSelection?
     @State private var isRegistering = false
@@ -28,6 +29,10 @@ struct RecordView: View {
             }
             .navigationTitle("새 대국")
             .navigationBarTitleDisplayMode(.inline)
+            .task(id: scenePhase) {
+                guard scenePhase == .active, let client else { return }
+                _ = try? await client.fetchRecentGames()
+            }
             .alert(item: $registrationNotice) { notice in
                 Alert(title: Text(notice.title), message: Text(notice.message))
             }
@@ -78,7 +83,7 @@ struct RecordView: View {
     }
 
     private func seatRows(availableHeight: CGFloat) -> some View {
-        SeatBoardView(draft: $draft, availableHeight: availableHeight) { position in
+        SeatBoardView(draft: $draft, availableHeight: availableHeight, client: client) { position in
             editing = SeatSelection(id: position)
         }
     }
