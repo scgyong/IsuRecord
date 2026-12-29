@@ -27,7 +27,7 @@ public class MainActivity extends Activity {
     private static final int INK = 0xFF182B25;
 
     private final String[] names = {"", "", "", ""};
-    private final Integer[] scores = new Integer[4];
+    private final Integer[] scores = {25_000, 25_000, 25_000, 25_000};
     private final NumberFormat numberFormat = NumberFormat.getIntegerInstance();
     private int east;
     private int deposit;
@@ -198,7 +198,7 @@ public class MainActivity extends Activity {
 
     private void showPicker(int position, LinearLayout anchor, PlayerPickerPopup.Mode mode) {
         if (picker != null) picker.dismiss();
-        picker = new PlayerPickerPopup(this, directory, directoryWorker, anchor, (position - east + WINDS.length) % WINDS.length, mode, name -> {
+        picker = new PlayerPickerPopup(this, directory, directoryWorker, anchor, position, mode, name -> {
             names[position] = name;
             render();
         });

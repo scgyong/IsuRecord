@@ -4,7 +4,9 @@ struct RecordView: View {
     var client: MavelyClient? = .shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var draft = GameDraft()
-    @State private var editing: SeatSelection?
+    @State private var wheelSeat: Int?
+    @State private var wheelScore = 25_000
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isRegistering = false
     @State private var registrationNotice: RegistrationNotice?
 
@@ -14,33 +16,37 @@ struct RecordView: View {
         let message: String
     }
 
-    private struct SeatSelection: Identifiable {
-        let id: Int
-    }
-
     var body: some View {
         NavigationStack {
             GeometryReader { geometry in
-                if geometry.size.width > geometry.size.height && geometry.size.width >= 600 {
-                    landscapeLayout(size: geometry.size)
-                } else {
-                    portraitLayout
+                Group {
+                    if geometry.size.width > geometry.size.height && geometry.size.width >= 600 {
+                        landscapeLayout(size: geometry.size)
+                    } else {
+                        portraitLayout
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay { scoreWheel(trailingInset: geometry.safeAreaInsets.trailing) }
             }
-            .navigationTitle("새 대국")
-            .navigationBarTitleDisplayMode(.inline)
+            .background {
+                GeometryReader { geometry in
+                    Image("saki_bg")
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: geometry.size.width, height: geometry.size.height)
+                        .clipped()
+                        .accessibilityHidden(true)
+                }
+                .ignoresSafeArea()
+            }
+            .toolbar(.hidden, for: .navigationBar)
             .task(id: scenePhase) {
                 guard scenePhase == .active, let client else { return }
                 _ = try? await client.fetchRecentGames()
             }
             .alert(item: $registrationNotice) { notice in
                 Alert(title: Text(notice.title), message: Text(notice.message))
-            }
-            .sheet(item: $editing) { selection in
-                PlayerEditorView(player: draft.players[selection.id], client: client) { player in
-                    draft.players[selection.id] = player
-                    editing = nil
-                }
             }
         }
     }
@@ -61,7 +67,6 @@ struct RecordView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)
                 .frame(maxWidth: .infinity)
-                .background(.background)
         }
     }
 
@@ -69,7 +74,7 @@ struct RecordView: View {
         let summaryWidth = (size.width - 56) * 0.34
 
         return ScrollView {
-            HStack(spacing: 24) {
+            HStack(alignment: .top, spacing: 24) {
                 seatRows(availableHeight: size.height - 24)
                     .frame(maxWidth: .infinity)
                     .layoutPriority(1)
@@ -83,14 +88,66 @@ struct RecordView: View {
     }
 
     private func seatRows(availableHeight: CGFloat) -> some View {
-        SeatBoardView(draft: $draft, availableHeight: availableHeight, client: client) { position in
-            editing = SeatSelection(id: position)
+        SeatBoardView(
+            draft: $draft,
+            availableHeight: availableHeight,
+            client: client,
+            scorePreview: wheelSeat.map { (seat: $0, score: wheelScore) }
+        ) { position in
+            wheelScore = draft.players[position].score ?? 25_000
+            withAnimation(wheelAnimation) { wheelSeat = position }
+        }
+    }
+
+    private var wheelAnimation: Animation? {
+        reduceMotion ? nil : .easeOut(duration: 0.22)
+    }
+
+    @ViewBuilder
+    private func scoreWheel(trailingInset: CGFloat) -> some View {
+        if let wheelSeat {
+            GeometryReader { geometry in
+                let landscape = geometry.size.width > geometry.size.height && geometry.size.width >= 600
+                let panelWidth = geometry.size.width * (landscape ? 0.5 : 0.94)
+                ZStack(alignment: .trailing) {
+                    Button {
+                        withAnimation(wheelAnimation) { self.wheelSeat = nil }
+                    } label: {
+                        Color.clear.contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("점수 휠 닫기")
+
+                    ScoreWheelPanel(
+                        player: draft.players[wheelSeat],
+                        wind: draft.wind(at: wheelSeat),
+                        score: $wheelScore,
+                        trailingInset: trailingInset,
+                        onCancel: { withAnimation(wheelAnimation) { self.wheelSeat = nil } },
+                        onApply: { score in
+                            draft.players[wheelSeat].score = score
+                            withAnimation(wheelAnimation) { self.wheelSeat = nil }
+                        }
+                    )
+                    .id(wheelSeat)
+                    .frame(width: panelWidth)
+                    .frame(height: geometry.size.height)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .ignoresSafeArea()
+            .transition(.move(edge: .trailing))
         }
     }
 
     private var scoreSummary: some View {
         VStack(spacing: 12) {
-            ScoreSummaryView(total: draft.total, deposit: $draft.deposit)
+            Text("기록 입력")
+                .font(.title2.bold())
+                .foregroundStyle(Color.black)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+            ScoreSummaryView(total: displayedTotal, deposit: $draft.deposit)
             Button {
                 Task { await registerGame() }
             } label: {
@@ -100,6 +157,13 @@ struct RecordView: View {
             .buttonStyle(.borderedProminent)
             .disabled(isRegistering || client == nil)
         }
+    }
+
+    private var displayedTotal: Int? {
+        guard let wheelSeat else { return draft.total }
+        var preview = draft
+        preview.players[wheelSeat].score = wheelScore
+        return preview.total
     }
 
     @MainActor
@@ -147,6 +211,6 @@ struct RecordView: View {
 
 }
 
-#Preview("새 대국") {
+#Preview("기록 입력") {
     RecordView(client: nil)
 }

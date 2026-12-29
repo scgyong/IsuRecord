@@ -17,7 +17,7 @@ struct GameDraft {
 
     struct Player {
         var name = ""
-        var score: Int?
+        var score: Int? = 25_000
     }
 
     // Physical positions in order from the near edge toward the right.

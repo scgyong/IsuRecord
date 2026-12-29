@@ -4,7 +4,8 @@ struct SeatBoardView: View {
     @Binding var draft: GameDraft
     let availableHeight: CGFloat
     var client: MavelyClient? = nil
-    let onEdit: (Int) -> Void
+    var scorePreview: (seat: Int, score: Int)? = nil
+    let onScore: (Int) -> Void
     @State private var popupSeat: Int?
     @State private var popupMode: PlayerPickerMode?
 
@@ -22,6 +23,8 @@ struct SeatBoardView: View {
         var settling = false
     }
 
+    // Arrow edges face the physical cards: bottom, right, top, left.
+    private let popupArrowEdges: [Edge] = [.bottom, .trailing, .top, .leading]
     private let rowGap: CGFloat = 8
     private let columnGap: CGFloat = 12
 
@@ -41,10 +44,11 @@ struct SeatBoardView: View {
                 let offset = lifted ? drag?.translation ?? .zero : .zero
 
                 SeatCardView(
-                    player: GameDraft.Player(name: draft.players[seat].name, score: draft.players[destination].score),
+                    player: GameDraft.Player(name: draft.players[seat].name, score: scorePreview?.seat == destination ? scorePreview?.score : draft.players[destination].score),
                     wind: draft.wind(at: destination),
                     onSetEast: { if drag == nil { draft.setEast(at: seat) } },
-                    onEdit: { if drag == nil { onEdit(seat) } },
+                    onScore: { if drag == nil { onScore(seat) } },
+                    popupArrowEdge: popupArrowEdges[destination],
                     onTouch: touchGesture(for: seat, frames: frames) { openPicker(.recent, for: seat) },
                     onNameTouch: touchGesture(for: seat, frames: frames) { openPicker(.recent, for: seat) },
                     onName: { openPicker($0, for: seat) },
@@ -208,7 +212,7 @@ private struct SeatBoardPreview: View {
     }()
 
     var body: some View {
-        SeatBoardView(draft: $draft, availableHeight: 380, onEdit: { _ in })
+        SeatBoardView(draft: $draft, availableHeight: 380, onScore: { _ in })
             .padding()
     }
 }

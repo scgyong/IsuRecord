@@ -4,7 +4,8 @@ struct SeatCardView: View {
     let player: GameDraft.Player
     let wind: GameDraft.Wind
     let onSetEast: () -> Void
-    let onEdit: () -> Void
+    let onScore: () -> Void
+    var popupArrowEdge: Edge = .bottom
     var onTouch: AnyGesture<DragGesture.Value>?
     var onNameTouch: AnyGesture<DragGesture.Value>?
     var onName: (PlayerPickerMode) -> Void = { _ in }
@@ -16,11 +17,24 @@ struct SeatCardView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private let controlInk = Color(red: 0.04, green: 0.32, blue: 0.27)
+
     var body: some View {
         interactiveFace
             .overlay {
                 VStack(spacing: 8) {
-                    Color.clear.frame(height: 27).allowsHitTesting(false)
+                    HStack(spacing: 8) {
+                        Color.clear.frame(width: 27).allowsHitTesting(false)
+                        Button(action: onScore) {
+                            Text(player.score.map { $0.formatted() } ?? "—")
+                                .font(.title3.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(Color.black)
+                                .frame(maxWidth: .infinity, minHeight: 36)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("점수 조정")
+                    }
                     nameRow.frame(maxHeight: .infinity)
                 }
                 .padding(10)
@@ -56,23 +70,15 @@ struct SeatCardView: View {
     }
 
     private var cardFace: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                Color.clear.frame(width: 27, height: 27)
-                Text(player.score.map { $0.formatted() } ?? "—")
-                    .font(.title3.weight(.semibold).monospacedDigit())
-                    .frame(maxWidth: .infinity)
-            }
-
-            Color.clear.frame(maxHeight: .infinity)
-        }
+        Color.clear
         .padding(10)
         .frame(maxWidth: 224, maxHeight: .infinity)
-        .background(.background, in: RoundedRectangle(cornerRadius: 12))
+        .background(Color.white.opacity(0.75), in: RoundedRectangle(cornerRadius: 12))
+        .environment(\.colorScheme, .light)
         .overlay {
             RoundedRectangle(cornerRadius: 12)
                 .strokeBorder(
-                    isLifted || isSwapCandidate ? AnyShapeStyle(Color.teal) : AnyShapeStyle(.quaternary),
+                    isLifted || isSwapCandidate ? Color.teal : Color(white: 0.72),
                     lineWidth: isLifted ? 3 : (isSwapCandidate ? 2 : 1)
                 )
         }
@@ -89,8 +95,9 @@ struct SeatCardView: View {
         HStack(spacing: 3) {
             Button { onName(.voice) } label: {
                 Image(systemName: "mic")
+                    .font(.body.weight(.semibold))
                     .frame(width: 44, height: 44)
-                    .background(Color.teal.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+                    .background(controlInk.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("음성으로 작사 찾기")
@@ -109,16 +116,11 @@ struct SeatCardView: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
 
-            Button(action: onEdit) {
-                Image(systemName: "ellipsis.circle")
-                    .frame(width: 44, height: 44)
-                    .background(Color.teal.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("작사 상세 편집")
+
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.teal)
+        .font(.body.weight(.semibold))
+        .foregroundStyle(controlInk)
         .popover(item: popup, attachmentAnchor: .rect(.bounds), arrowEdge: popupArrowEdge) { mode in
             PlayerPickerPopover(
                 mode: mode,
@@ -130,24 +132,15 @@ struct SeatCardView: View {
         }
     }
 
-    private var popupArrowEdge: Edge {
-        // The arrow is on the side of the bubble facing the card.
-        switch wind {
-        case .east: return .bottom
-        case .south: return .trailing
-        case .west: return .top
-        case .north: return .leading
-        }
-    }
-
     private var windButton: some View {
         Button(action: onSetEast) {
             Text(wind.rawValue)
+                .font(.body.weight(.semibold))
                 .frame(width: 27, height: 27)
-                .foregroundStyle(wind == .east ? Color.white : Color.teal)
-                .background(wind == .east ? Color.teal : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                .foregroundStyle(wind == .east ? Color.white : controlInk)
+                .background(wind == .east ? controlInk : Color.clear, in: RoundedRectangle(cornerRadius: 6))
                 .overlay {
-                    RoundedRectangle(cornerRadius: 6).strokeBorder(Color.teal)
+                    RoundedRectangle(cornerRadius: 6).strokeBorder(controlInk, lineWidth: 1.5)
                 }
                 .contentShape(Rectangle())
         }
@@ -162,7 +155,7 @@ struct SeatCardView: View {
         player: GameDraft.Player(name: "작사 예시", score: 25_800),
         wind: .east,
         onSetEast: {},
-        onEdit: {}
+        onScore: {}
     )
     .frame(width: 164, height: 120)
     .padding()

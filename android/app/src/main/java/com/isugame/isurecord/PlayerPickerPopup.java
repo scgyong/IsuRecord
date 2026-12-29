@@ -44,7 +44,7 @@ final class PlayerPickerPopup {
     private final PlayerDirectory directory;
     private final ExecutorService worker;
     private final View anchor;
-    private final int wind;
+    private final int seatPosition;
     private final ViewTreeObserver.OnGlobalLayoutListener positionListener = this::reposition;
     private final Consumer<String> onChoose;
     private final PopupWindow window;
@@ -68,12 +68,12 @@ final class PlayerPickerPopup {
     private Rect displayedBounds;
 
     PlayerPickerPopup(Activity activity, PlayerDirectory directory, ExecutorService worker,
-                      View anchor, int wind, Mode mode, Consumer<String> onChoose) {
+                      View anchor, int seatPosition, Mode mode, Consumer<String> onChoose) {
         this.activity = activity;
         this.directory = directory;
         this.worker = worker;
         this.anchor = anchor;
-        this.wind = wind;
+        this.seatPosition = seatPosition;
         this.mode = mode;
         this.onChoose = onChoose;
         names = directory.members();
@@ -170,7 +170,7 @@ final class PlayerPickerPopup {
         int x = location[0] + (anchor.getWidth() - width) / 2;
         int y = location[1] + (anchor.getHeight() - height) / 2;
 
-        switch (wind) {
+        switch (seatPosition) {
             case 0: y = location[1] - height - margin; break;
             case 1: x = location[0] - width - margin; break;
             case 2: y = location[1] + anchor.getHeight() + margin; break;

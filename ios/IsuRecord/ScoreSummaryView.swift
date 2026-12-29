@@ -8,14 +8,16 @@ struct ScoreSummaryView: View {
         VStack(spacing: 12) {
             Divider().padding(.top, 8)
             HStack {
-                Text("공탁금")
+                Text("공탁금").foregroundStyle(Color.black)
                 Spacer()
                 Button { deposit -= 1_000 } label: {
                     Image(systemName: "minus")
                 }
                 .accessibilityLabel("공탁금 1,000점 빼기")
                 .disabled(deposit == 0)
-                Text(deposit.formatted()).monospacedDigit()
+                Text(deposit.formatted())
+                    .monospacedDigit()
+                    .foregroundStyle(Color.black)
                 Button { deposit += 1_000 } label: {
                     Image(systemName: "plus")
                 }
@@ -25,6 +27,7 @@ struct ScoreSummaryView: View {
             LabeledContent("점수 합계") {
                 Text(total.map { $0.formatted() } ?? "—")
             }
+            .foregroundStyle(Color.black)
         }
     }
 }
