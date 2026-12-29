@@ -1,4 +1,6 @@
 struct GameDraft {
+    static let startingScore = 25_000
+
     enum Wind: String, CaseIterable {
         case east = "東"
         case south = "南"
@@ -17,13 +19,33 @@ struct GameDraft {
 
     struct Player {
         var name = ""
-        var score: Int? = 25_000
+        var score: Int? = GameDraft.startingScore
     }
 
     // Physical positions in order from the near edge toward the right.
     var players = Array(repeating: Player(), count: Wind.allCases.count)
     var deposit = 0
     private var eastPosition = 0
+
+    var hasOnlyStartingScores: Bool {
+        players.allSatisfy { $0.score == Self.startingScore }
+    }
+
+    mutating func resetAfterRegistration() {
+        players = Array(repeating: Player(), count: Wind.allCases.count)
+        deposit = 0
+    }
+
+    mutating func fillEmptyNames(from namesByWind: [Wind: String]) {
+        guard players.allSatisfy({ $0.name.isEmpty }),
+              namesByWind.count == Wind.allCases.count,
+              namesByWind.values.allSatisfy({ !$0.isEmpty }),
+              Set(namesByWind.values).count == Wind.allCases.count else { return }
+
+        for seat in players.indices {
+            players[seat].name = namesByWind[wind(at: seat)] ?? ""
+        }
+    }
 
     var total: Int? {
         let scores = players.compactMap(\.score)

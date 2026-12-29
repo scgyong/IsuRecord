@@ -28,6 +28,7 @@ struct RecordView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay { scoreWheel(trailingInset: geometry.safeAreaInsets.trailing) }
+                .allowsHitTesting(!isRegistering)
             }
             .background {
                 GeometryReader { geometry in
@@ -43,7 +44,15 @@ struct RecordView: View {
             .toolbar(.hidden, for: .navigationBar)
             .task(id: scenePhase) {
                 guard scenePhase == .active, let client else { return }
-                _ = try? await client.fetchRecentGames()
+                guard let game = try? await client.fetchRecentGames().first,
+                      !Task.isCancelled, !isRegistering else { return }
+                var namesByWind: [GameDraft.Wind: String] = [:]
+                for seat in game.seats {
+                    guard let value = seat.wind, let wind = GameDraft.Wind(rawValue: value),
+                          let name = seat.name, namesByWind[wind] == nil else { return }
+                    namesByWind[wind] = name.trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+                draft.fillEmptyNames(from: namesByWind)
             }
             .alert(item: $registrationNotice) { notice in
                 Alert(title: Text(notice.title), message: Text(notice.message))
@@ -155,7 +164,7 @@ struct RecordView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(isRegistering || client == nil)
+            .disabled(isRegistering || client == nil || draft.hasOnlyStartingScores)
         }
     }
 
@@ -168,7 +177,7 @@ struct RecordView: View {
 
     @MainActor
     private func registerGame() async {
-        guard let client, !isRegistering else { return }
+        guard let client, !isRegistering, !draft.hasOnlyStartingScores else { return }
         isRegistering = true
         defer { isRegistering = false }
 
@@ -183,6 +192,7 @@ struct RecordView: View {
             case .saved:
                 registrationNotice = RegistrationNotice(title: "등록 성공", message: "Mavely에 대국을 등록했어요.")
             }
+            draft.resetAfterRegistration()
         } catch let error as MavelyGameRegistration.DraftError {
             registrationNotice = RegistrationNotice(title: "입력 확인", message: draftErrorMessage(error))
         } catch {

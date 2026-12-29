@@ -17,6 +17,7 @@ struct SeatCardView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private let scoreRowHeight: CGFloat = 36
     private let controlInk = Color(red: 0.04, green: 0.32, blue: 0.27)
 
     var body: some View {
@@ -29,7 +30,7 @@ struct SeatCardView: View {
                             Text(player.score.map { $0.formatted() } ?? "—")
                                 .font(.title3.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(Color.black)
-                                .frame(maxWidth: .infinity, minHeight: 36)
+                                .frame(maxWidth: .infinity, minHeight: scoreRowHeight)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -40,7 +41,9 @@ struct SeatCardView: View {
                 .padding(10)
             }
             .overlay(alignment: .topLeading) {
-                windButton.padding(10)
+                windButton
+                    .frame(height: scoreRowHeight, alignment: .center)
+                    .padding(10)
             }
             .shadow(color: .black.opacity(isLifted ? 0.23 : 0), radius: 10, y: 5)
             .keyframeAnimator(initialValue: 0.0, trigger: isLifted && !reduceMotion) { view, angle in
