@@ -1,5 +1,6 @@
 struct GameDraft {
     static let startingScore = 25_000
+    static let requiredTotal = 100_000
 
     enum Wind: String, CaseIterable {
         case east = "東"
@@ -49,7 +50,15 @@ struct GameDraft {
 
     var total: Int? {
         let scores = players.compactMap(\.score)
-        return scores.count == players.count ? scores.reduce(0, +) : nil
+        return scores.count == players.count ? scores.reduce(deposit, +) : nil
+    }
+
+    func remainingScore(for position: Int) -> Int? {
+        let otherScores = players.indices.filter { $0 != position }.compactMap { players[$0].score }
+        guard otherScores.count == players.count - 1 else { return nil }
+
+        let remaining = Self.requiredTotal - otherScores.reduce(deposit, +)
+        return (-999_900...999_900).contains(remaining) ? remaining : nil
     }
 
     func wind(at position: Int) -> Wind {

@@ -106,8 +106,10 @@ struct PlayerPickerPopover: View {
                     .accessibilityLabel("음성 인식 시작")
                 }
 
-                Text(pickerTitle).font(.headline)
-                Spacer()
+                Text(pickerTitle)
+                    .font(.headline)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity)
 
                 Button {
                     if speech.listening {
@@ -127,7 +129,13 @@ struct PlayerPickerPopover: View {
             }
             .buttonStyle(.plain)
             if currentMode == .voice {
-                if !speech.transcript.isEmpty { Text(speech.transcript) }
+                if !speech.transcript.isEmpty {
+                    Text(speech.transcript)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(.teal)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                }
                 if let message = speech.message { Text(message).font(.footnote).foregroundStyle(.secondary) }
             }
         }

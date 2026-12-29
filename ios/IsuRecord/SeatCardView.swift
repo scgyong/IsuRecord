@@ -24,13 +24,14 @@ struct SeatCardView: View {
         interactiveFace
             .overlay {
                 VStack(spacing: 8) {
-                    HStack(spacing: 8) {
-                        Color.clear.frame(width: 27).allowsHitTesting(false)
+                    HStack(alignment: .center, spacing: 8) {
+                        windButton
                         Button(action: onScore) {
                             Text(player.score.map { $0.formatted() } ?? "—")
                                 .font(.title3.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(Color.black)
                                 .frame(maxWidth: .infinity, minHeight: scoreRowHeight)
+                                .background(controlInk.opacity(0.14), in: RoundedRectangle(cornerRadius: 8))
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -39,11 +40,6 @@ struct SeatCardView: View {
                     nameRow.frame(maxHeight: .infinity)
                 }
                 .padding(10)
-            }
-            .overlay(alignment: .topLeading) {
-                windButton
-                    .frame(height: scoreRowHeight, alignment: .center)
-                    .padding(10)
             }
             .shadow(color: .black.opacity(isLifted ? 0.23 : 0), radius: 10, y: 5)
             .keyframeAnimator(initialValue: 0.0, trigger: isLifted && !reduceMotion) { view, angle in

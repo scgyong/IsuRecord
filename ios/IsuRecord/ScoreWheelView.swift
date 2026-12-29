@@ -6,12 +6,15 @@ struct ScoreWheelPanel: View {
     let wind: GameDraft.Wind
     @Binding var score: Int
     @State private var activeMultiplier: Int?
+    @State private var wheelRevision = 0
+    var remainingScore: Int?
     var trailingInset: CGFloat = 0
     let onCancel: () -> Void
     let onApply: (Int) -> Void
 
     var body: some View {
         ScoreWheelSurface(score: $score, activeMultiplier: $activeMultiplier, trailingInset: trailingInset)
+            .id(wheelRevision)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .opacity(0.8)
             .accessibilityElement(children: .ignore)
@@ -26,7 +29,9 @@ struct ScoreWheelPanel: View {
             }
             .overlay(alignment: .trailing) {
                 VStack(alignment: .trailing, spacing: 6) {
-                    Button("취소", action: onCancel)
+                    Button(action: onCancel) {
+                        Text("취소").frame(minWidth: 72, minHeight: 44)
+                    }
 
                     Text(player.name.isEmpty ? wind.seatName : player.name)
                         .font(.headline)
@@ -42,9 +47,24 @@ struct ScoreWheelPanel: View {
                                     .offset(x: -30)
                             }
                         }
+                        .padding(.vertical, 12)
                         .allowsHitTesting(false)
 
-                    Button("적용") { onApply(score) }
+                    Button {
+                        guard let remainingScore else { return }
+                        score = remainingScore
+                        activeMultiplier = nil
+                        wheelRevision += 1
+                    } label: {
+                        Text("나머지").frame(minWidth: 72, minHeight: 44)
+                    }
+                    .disabled(remainingScore == nil)
+
+                    Button {
+                        onApply(score)
+                    } label: {
+                        Text("적용").frame(minWidth: 72, minHeight: 44)
+                    }
                         .buttonStyle(.borderedProminent)
                         .tint(.teal)
                 }
@@ -314,6 +334,7 @@ private final class ScoreWheelControl: UIView {
         player: .init(name: "작사 예시", score: 25_000),
         wind: .east,
         score: .constant(25_000),
+        remainingScore: 26_000,
         onCancel: {},
         onApply: { _ in }
     )

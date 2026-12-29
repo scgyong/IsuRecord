@@ -131,6 +131,7 @@ struct RecordView: View {
                         player: draft.players[wheelSeat],
                         wind: draft.wind(at: wheelSeat),
                         score: $wheelScore,
+                        remainingScore: draft.remainingScore(for: wheelSeat),
                         trailingInset: trailingInset,
                         onCancel: { withAnimation(wheelAnimation) { self.wheelSeat = nil } },
                         onApply: { score in
@@ -164,8 +165,13 @@ struct RecordView: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(isRegistering || client == nil || draft.hasOnlyStartingScores)
+            .disabled(!canRegister)
         }
+    }
+
+    private var canRegister: Bool {
+        client != nil && !isRegistering && wheelSeat == nil
+            && !draft.hasOnlyStartingScores && draft.total == GameDraft.requiredTotal
     }
 
     private var displayedTotal: Int? {
@@ -177,7 +183,7 @@ struct RecordView: View {
 
     @MainActor
     private func registerGame() async {
-        guard let client, !isRegistering, !draft.hasOnlyStartingScores else { return }
+        guard let client, canRegister else { return }
         isRegistering = true
         defer { isRegistering = false }
 
