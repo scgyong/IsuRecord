@@ -2,6 +2,7 @@ package com.isugame.isurecord;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -17,6 +18,8 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.view.Gravity;
 import android.view.ViewGroup;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.ImageButton;
 import android.widget.Button;
 import java.time.ZonedDateTime;
@@ -167,14 +170,47 @@ public class MainActivity extends Activity {
         return pendingRegistration == null ? null : new PendingRegistration(pendingRegistration);
     }
 
-    private View registrationModeLabel() {
-        TextView label = label(liveRegistration ? "실제\n등록" : "가상\n등록", 16, true);
-        label.setGravity(Gravity.CENTER);
-        label.setTextColor(Color.WHITE);
-        label.setPadding(dp(8), dp(4), dp(8), dp(4));
-        label.setContentDescription(liveRegistration ? "실제등록" : "가상등록");
-        label.setBackground(background(liveRegistration ? 0xFFAD331A : 0xFF0A5245, Color.TRANSPARENT, 10));
-        return label;
+    private View mavelyButton() {
+        ImageButton button = new ImageButton(this);
+        button.setImageResource(R.drawable.mavely_mark);
+        button.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        button.setPadding(dp(6), dp(5), dp(6), dp(5));
+        button.setBackground(background(0xFF0A5245, Color.TRANSPARENT, 10));
+        button.setContentDescription("Mavely 열기");
+        button.setOnClickListener(view -> showMavely());
+        return button;
+    }
+
+    private void showMavely() {
+        Dialog modal = new Dialog(this);
+        modal.setTitle("Mavely");
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(16), 0, dp(8), 0);
+        header.addView(label("Mavely", 18, true), new LinearLayout.LayoutParams(0, -2, 1));
+        Button close = control("닫기", "Mavely 닫기");
+        close.setOnClickListener(view -> modal.dismiss());
+        header.addView(close, -2, dp(48));
+        body.addView(header, -1, -2);
+
+        WebView webView = new WebView(this);
+        webView.setWebViewClient(new WebViewClient());
+        webView.getSettings().setJavaScriptEnabled(true);
+        webView.getSettings().setDomStorageEnabled(true);
+        body.addView(webView, new LinearLayout.LayoutParams(-1, 0, 1));
+        modal.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        modal.setContentView(body);
+        modal.setOnDismissListener(dialog -> {
+            body.removeView(webView);
+            webView.destroy();
+        });
+        modal.show();
+        if (modal.getWindow() != null) {
+            modal.getWindow().setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        }
+        webView.loadUrl("https://mavely.isugame.com");
     }
 
     private View registrationSettingsButton() {
@@ -378,8 +414,7 @@ public class MainActivity extends Activity {
         if (positions.length == 1) row.setPadding(dp(4), 0, dp(4), 0);
         // Matching side columns keep the cards the same width across all rows.
         boolean upper = positions.length == 1 && positions[0] == 2;
-        if (positions.length == 1) addCardSide(row, upper ? registrationModeLabel() : cameraButton(),
-                upper ? -2 : dp(44), upper ? -2 : dp(44));
+        if (positions.length == 1) addCardSide(row, upper ? mavelyButton() : cameraButton(), dp(44), dp(44));
         for (int position : positions) {
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -1, 1);
             params.setMargins(dp(4), dp(CARD_ROW_MARGIN), dp(4), dp(CARD_ROW_MARGIN));
@@ -408,9 +443,7 @@ public class MainActivity extends Activity {
         addInColumn(center, card(2), -1, cardHeight, 0);
         addInColumn(center, card(0), -1, cardHeight, cardHeight + gap);
         addInColumn(right, card(1), -1, cardHeight, sideTop);
-        FrameLayout mode = new FrameLayout(this);
-        mode.addView(registrationModeLabel(), new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
-        addInColumn(left, mode, -1, sideTop, 0);
+        addInColumn(left, mavelyButton(), dp(44), dp(44), (sideTop - dp(44)) / 2);
         addInColumn(right, registrationSettingsButton(), dp(44), dp(44), (sideTop - dp(44)) / 2);
         addInColumn(left, cameraButton(), dp(44), dp(44), controlTop);
         addInColumn(right, gameButtons(true), dp(92), dp(40), controlTop);

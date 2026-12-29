@@ -14,21 +14,24 @@ struct SeatBoardView: View {
     let onScore: (Int) -> Void
 
     struct RegistrationControls {
-        let live: Bool
+        let openMavely: () -> Void
         let settingsEnabled: Bool
         let openSettings: () -> Void
 
-        var modeLabel: some View {
-            Text(live ? "실제\n등록" : "가상\n등록")
-                .font(.headline)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.white)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(live ? Color(red: 0.68, green: 0.20, blue: 0.10)
-                            : Color(red: 0.04, green: 0.32, blue: 0.27),
-                            in: RoundedRectangle(cornerRadius: 10))
-                .accessibilityLabel(live ? "실제등록" : "가상등록")
+        var mavelyButton: some View {
+            Button(action: openMavely) {
+                Image("MavelyMark")
+                    .renderingMode(.original)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 30, height: 34)
+                    .frame(width: 44, height: 44)
+                    .background(Color(red: 0.04, green: 0.32, blue: 0.27),
+                                in: RoundedRectangle(cornerRadius: 10))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Mavely 열기")
         }
 
         var settingsButton: some View {
@@ -81,7 +84,7 @@ struct SeatBoardView: View {
             let lowerY = compact ? frames[1].maxY + 26 : frames[0].midY
 
             if let registrationControls {
-                registrationControls.modeLabel
+                registrationControls.mavelyButton
                     .frame(maxWidth: compact ? frames[3].width : frames[2].minX)
                     .position(x: leftX, y: upperY)
                 registrationControls.settingsButton

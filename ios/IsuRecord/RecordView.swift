@@ -1,4 +1,5 @@
 import SwiftUI
+import WebKit
 
 struct RecordView: View {
     var client: MavelyClient? = .shared
@@ -30,6 +31,7 @@ struct RecordView: View {
 
     @AppStorage("mavely.liveRegistration") private var liveRegistration = false
     @State private var settingsOpen = false
+    @State private var mavelyOpen = false
     @State private var scoreScanOpen = false
     @State private var pendingLiveRegistration = false
     @State private var isRegistering = false
@@ -75,6 +77,19 @@ struct RecordView: View {
             .task(id: scenePhase) {
                 guard scenePhase == .active, let client else { return }
                 await client.reconcileRecentRegistrations()
+            }
+            .sheet(isPresented: $mavelyOpen) {
+                NavigationStack {
+                    MavelyWebView()
+                        .navigationTitle("Mavely")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("닫기") { mavelyOpen = false }
+                            }
+                        }
+                }
+                .presentationDetents([.large])
             }
             .sheet(isPresented: $settingsOpen) {
                 NavigationStack {
@@ -176,7 +191,7 @@ struct RecordView: View {
             draft: $draft,
             availableHeight: availableHeight,
             compact: compact,
-            registrationControls: .init(live: liveRegistration, settingsEnabled: editor == nil && !isRegistering) {
+            registrationControls: .init(openMavely: { mavelyOpen = true }, settingsEnabled: editor == nil && !isRegistering) {
                 pendingLiveRegistration = liveRegistration
                 settingsOpen = true
             },
@@ -362,6 +377,18 @@ struct RecordView: View {
     }
 
 
+}
+
+private struct MavelyWebView: UIViewRepresentable {
+    func makeUIView(context: Context) -> WKWebView {
+        let webView = WKWebView()
+        if let url = URL(string: "https://mavely.isugame.com") {
+            webView.load(URLRequest(url: url))
+        }
+        return webView
+    }
+
+    func updateUIView(_ webView: WKWebView, context: Context) {}
 }
 
 #Preview("기록 입력") {
