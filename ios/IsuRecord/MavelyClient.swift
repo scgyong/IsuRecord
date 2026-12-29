@@ -78,6 +78,39 @@ actor MavelyClient {
         return response.results
     }
 
+    enum RegistrationResult {
+        case simulated
+        case saved
+    }
+
+    func register(_ registration: MavelyGameRegistration) async throws -> RegistrationResult {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let body = try encoder.encode(registration)
+
+        #if MAVELY_LIVE_REGISTRATION
+        struct RegistrationResponse: Decodable {
+            let message: String?
+        }
+
+        let url = baseURL.appending(path: "/api/history/new/", directoryHint: .isDirectory)
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              try JSONDecoder().decode(RegistrationResponse.self, from: data).message == "OK" else {
+            throw URLError(.badServerResponse)
+        }
+        return .saved
+        #else
+        print("[Mavely] 모의 등록 JSON\n" + String(decoding: body, as: UTF8.self))
+        return .simulated
+        #endif
+    }
+
     private func get<Response: Decodable>(_ url: URL) async throws -> Response {
         let (data, response) = try await session.data(from: url)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {

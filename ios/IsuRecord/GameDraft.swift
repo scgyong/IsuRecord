@@ -4,6 +4,15 @@ struct GameDraft {
         case south = "南"
         case west = "西"
         case north = "北"
+
+        var seatName: String {
+            switch self {
+            case .east: return "동가"
+            case .south: return "남가"
+            case .west: return "서가"
+            case .north: return "북가"
+            }
+        }
     }
 
     struct Player {
@@ -24,6 +33,12 @@ struct GameDraft {
     func wind(at position: Int) -> Wind {
         let winds = Wind.allCases
         return winds[(position - eastPosition + winds.count) % winds.count]
+    }
+
+    mutating func swapPlayerNames(at first: Int, and second: Int) {
+        let firstName = players[first].name
+        players[first].name = players[second].name
+        players[second].name = firstName
     }
 
     mutating func setEast(at position: Int) {

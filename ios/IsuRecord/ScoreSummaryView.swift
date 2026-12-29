@@ -7,9 +7,6 @@ struct ScoreSummaryView: View {
     var body: some View {
         VStack(spacing: 12) {
             Divider().padding(.top, 8)
-            LabeledContent("점수 합계") {
-                Text(total.map { $0.formatted() } ?? "—")
-            }
             HStack {
                 Text("공탁금")
                 Spacer()
@@ -25,6 +22,9 @@ struct ScoreSummaryView: View {
                 .accessibilityLabel("공탁금 1,000점 더하기")
             }
             .buttonStyle(.bordered)
+            LabeledContent("점수 합계") {
+                Text(total.map { $0.formatted() } ?? "—")
+            }
         }
     }
 }

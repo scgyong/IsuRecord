@@ -4,6 +4,14 @@ struct RecordView: View {
     var client: MavelyClient? = .shared
     @State private var draft = GameDraft()
     @State private var editing: SeatSelection?
+    @State private var isRegistering = false
+    @State private var registrationNotice: RegistrationNotice?
+
+    private struct RegistrationNotice: Identifiable {
+        let id = UUID()
+        let title: String
+        let message: String
+    }
 
     private struct SeatSelection: Identifiable {
         let id: Int
@@ -20,6 +28,9 @@ struct RecordView: View {
             }
             .navigationTitle("새 대국")
             .navigationBarTitleDisplayMode(.inline)
+            .alert(item: $registrationNotice) { notice in
+                Alert(title: Text(notice.title), message: Text(notice.message))
+            }
             .sheet(item: $editing) { selection in
                 PlayerEditorView(player: draft.players[selection.id], client: client) { player in
                     draft.players[selection.id] = player
@@ -67,43 +78,68 @@ struct RecordView: View {
     }
 
     private func seatRows(availableHeight: CGFloat) -> some View {
-        let spacing: CGFloat = 8
-        let rowHeight = max(72, (availableHeight - 2 * spacing) / 3)
-
-        let columnSpacing: CGFloat = 12
-
-        return GeometryReader { geometry in
-            let cardWidth = min(224, max(0, (geometry.size.width - columnSpacing) / 2))
-
-            VStack(spacing: spacing) {
-                card(2)
-                    .frame(width: cardWidth, height: rowHeight)
-                HStack(spacing: columnSpacing) {
-                    card(3)
-                        .frame(width: cardWidth, height: rowHeight)
-                    card(1)
-                        .frame(width: cardWidth, height: rowHeight)
-                }
-                card(0)
-                    .frame(width: cardWidth, height: rowHeight)
-            }
-            .frame(maxWidth: .infinity)
+        SeatBoardView(draft: $draft, availableHeight: availableHeight) { position in
+            editing = SeatSelection(id: position)
         }
-        .frame(height: 3 * rowHeight + 2 * spacing)
     }
 
     private var scoreSummary: some View {
-        ScoreSummaryView(total: draft.total, deposit: $draft.deposit)
+        VStack(spacing: 12) {
+            ScoreSummaryView(total: draft.total, deposit: $draft.deposit)
+            Button {
+                Task { await registerGame() }
+            } label: {
+                Text(isRegistering ? "등록 중…" : "등록")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(isRegistering || client == nil)
+        }
     }
 
-    private func card(_ position: Int) -> some View {
-        SeatCardView(
-            player: draft.players[position],
-            wind: draft.wind(at: position),
-            onSetEast: { draft.setEast(at: position) },
-            onEdit: { editing = SeatSelection(id: position) }
-        )
+    @MainActor
+    private func registerGame() async {
+        guard let client, !isRegistering else { return }
+        isRegistering = true
+        defer { isRegistering = false }
+
+        do {
+            let registration = try MavelyGameRegistration(draft: draft, playedAt: .now)
+            switch try await client.register(registration) {
+            case .simulated:
+                registrationNotice = RegistrationNotice(
+                    title: "모의 등록 성공",
+                    message: "서버 전송 없이 완료했어요. 등록 JSON은 Xcode 콘솔에서 확인할 수 있어요."
+                )
+            case .saved:
+                registrationNotice = RegistrationNotice(title: "등록 성공", message: "Mavely에 대국을 등록했어요.")
+            }
+        } catch let error as MavelyGameRegistration.DraftError {
+            registrationNotice = RegistrationNotice(title: "입력 확인", message: draftErrorMessage(error))
+        } catch {
+            registrationNotice = RegistrationNotice(
+                title: "등록 실패",
+                message: "등록 결과를 확인할 수 없어요. 입력한 내용은 유지했어요."
+            )
+        }
     }
+
+    private func draftErrorMessage(_ error: MavelyGameRegistration.DraftError) -> String {
+        switch error {
+        case .invalidSeatCount:
+            return "네 자리를 확인해 주세요."
+        case .missingName(let wind):
+            return "\(wind.rawValue) 자리의 작사를 입력해 주세요."
+        case .missingScore(let wind):
+            return "\(wind.rawValue) 자리의 점수를 입력해 주세요."
+        case .duplicateName(let name):
+            return "\(name) 작사가 두 자리 이상에 입력돼 있어요."
+        case .scoreOutOfRange(let wind):
+            return "\(wind.rawValue) 자리의 점수를 확인해 주세요."
+        }
+    }
+
+
 }
 
 #Preview("새 대국") {
