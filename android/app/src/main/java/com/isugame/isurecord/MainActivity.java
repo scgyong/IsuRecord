@@ -174,8 +174,8 @@ public class MainActivity extends Activity {
         ImageButton button = new ImageButton(this);
         button.setImageResource(R.drawable.mavely_mark);
         button.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        button.setPadding(dp(6), dp(5), dp(6), dp(5));
-        button.setBackground(background(0xFF0A5245, Color.TRANSPARENT, 10));
+        button.setPadding(dp(10), dp(10), dp(10), dp(10));
+        button.setBackground(background(Color.WHITE, Color.TRANSPARENT, 10));
         button.setContentDescription("Mavely 열기");
         button.setOnClickListener(view -> showMavely());
         return button;

@@ -20,14 +20,11 @@ struct SeatBoardView: View {
 
         var mavelyButton: some View {
             Button(action: openMavely) {
-                Image("MavelyMark")
-                    .renderingMode(.original)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 30, height: 34)
+                Image(systemName: "house")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(Color.black)
                     .frame(width: 44, height: 44)
-                    .background(Color(red: 0.04, green: 0.32, blue: 0.27),
-                                in: RoundedRectangle(cornerRadius: 10))
+                    .background(.white, in: RoundedRectangle(cornerRadius: 10))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
