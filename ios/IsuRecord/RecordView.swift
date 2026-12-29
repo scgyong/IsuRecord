@@ -9,6 +9,7 @@ struct RecordView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("mavely.liveRegistration") private var liveRegistration = false
     @State private var settingsOpen = false
+    @State private var scoreScanOpen = false
     @State private var pendingLiveRegistration = false
     @State private var isRegistering = false
     @State private var registrationNotice: RegistrationNotice?
@@ -89,6 +90,9 @@ struct RecordView: View {
                     }
                 }
             }
+            .fullScreenCover(isPresented: $scoreScanOpen) {
+                ScoreScanView(draft: draft)
+            }
             .alert(item: $registrationNotice) { notice in
                 Alert(title: Text(notice.title), message: Text(notice.message))
             }
@@ -140,6 +144,10 @@ struct RecordView: View {
             registrationControls: .init(live: liveRegistration, settingsEnabled: wheelSeat == nil && !isRegistering) {
                 pendingLiveRegistration = liveRegistration
                 settingsOpen = true
+            },
+            onCamera: {
+                guard wheelSeat == nil, !isRegistering else { return }
+                scoreScanOpen = true
             }
         ) { position in
             wheelScore = draft.players[position].score ?? 25_000

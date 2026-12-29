@@ -6,6 +6,7 @@ struct SeatBoardView: View {
     var client: MavelyClient? = nil
     var scorePreview: (seat: Int, score: Int)? = nil
     var registrationControls: RegistrationControls?
+    var onCamera: (() -> Void)? = nil
     let onScore: (Int) -> Void
 
     struct RegistrationControls {
@@ -87,6 +88,20 @@ struct SeatBoardView: View {
                     .position(x: upperCard.minX / 2, y: upperCard.midY)
                 registrationControls.settingsButton
                     .position(x: (upperCard.maxX + geometry.size.width) / 2, y: upperCard.midY)
+            }
+            if let onCamera {
+                let lowerCard = frames[0]
+                Button(action: onCamera) {
+                    Image(systemName: "camera")
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(Color.black)
+                        .frame(width: 44, height: 44)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 10))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("점수 스캔")
+                .position(x: (lowerCard.maxX + geometry.size.width) / 2, y: lowerCard.midY)
             }
             ForEach(frames.indices, id: \.self) { seat in
                 let lifted = drag?.source == seat

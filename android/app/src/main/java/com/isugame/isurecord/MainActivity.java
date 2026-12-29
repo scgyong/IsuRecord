@@ -82,6 +82,7 @@ public class MainActivity extends Activity {
     private PlayerDirectory directory;
     private PlayerPickerPopup picker;
     private PlayerExtrasDialog extrasDialog;
+    private ScoreScanDialog scoreScanDialog;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -146,6 +147,7 @@ public class MainActivity extends Activity {
         }
         render();
         if (pendingRegistration != null) observeRegistration(pendingRegistration);
+        if (state != null && state.getBoolean("scoreScanOpen")) openScoreScan();
     }
 
     private static final class PendingRegistration {
@@ -177,6 +179,28 @@ public class MainActivity extends Activity {
         button.setBackground(background(Color.WHITE, Color.TRANSPARENT, 10));
         button.setOnClickListener(view -> showRegistrationSettings());
         return button;
+    }
+
+    private ImageButton cameraButton() {
+        ImageButton button = new ImageButton(this);
+        button.setImageResource(android.R.drawable.ic_menu_camera);
+        button.setColorFilter(Color.BLACK);
+        button.setBackground(background(Color.WHITE, Color.TRANSPARENT, 10));
+        button.setContentDescription("점수 스캔");
+        button.setOnClickListener(view -> openScoreScan());
+        return button;
+    }
+
+    private void openScoreScan() {
+        if (pendingRegistration != null || wheelSeat >= 0 || scoreScanDialog != null) return;
+        if (picker != null) picker.dismiss();
+        String[] winds = new String[scores.length];
+        for (int seat = 0; seat < winds.length; seat++) {
+            winds[seat] = WINDS[(seat - east + WINDS.length) % WINDS.length];
+        }
+        scoreScanDialog = new ScoreScanDialog(this, winds, scores, deposit, false);
+        scoreScanDialog.setOnDismissListener(dialog -> scoreScanDialog = null);
+        scoreScanDialog.show();
     }
 
     private void addCardSide(LinearLayout row, View view, int width, int height) {
@@ -219,6 +243,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (extrasDialog != null) extrasDialog.dismiss();
+        if (scoreScanDialog != null) scoreScanDialog.dismiss();
         if (registrationProgress != null) registrationProgress.dismiss();
         directoryWorker.shutdownNow();
         super.onDestroy();
@@ -238,6 +263,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
+        state.putBoolean("scoreScanOpen", scoreScanDialog != null && scoreScanDialog.isShowing());
         state.putStringArray("names", names);
         int[] savedScores = new int[scores.length];
         for (int position = 0; position < scores.length; position++) {
@@ -319,7 +345,9 @@ public class MainActivity extends Activity {
             params.setMargins(dp(4), dp(4), dp(4), dp(4));
             row.addView(card(position), params);
         }
-        if (positions.length == 1) addCardSide(row, upper ? registrationSettingsButton() : null, dp(44), dp(44));
+        if (positions.length == 1) {
+            addCardSide(row, upper ? registrationSettingsButton() : cameraButton(), dp(44), dp(44));
+        }
         row.setMinimumHeight(rowHeight);
         board.addView(row, new LinearLayout.LayoutParams(-1, rowHeight, landscape() ? 0 : 1));
     }
