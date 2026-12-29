@@ -49,6 +49,8 @@ WebView가 실제 모바일 크기에서 기록 필터와 내부 이동을 처�
 | 후원 | `GET /api/gifts/?is_from_comment=true&is_public=true`. 응답에서 `is_valid`인 항목을 표시하고, 종류는 ID로 선택한다. | `gifts: [{ "name": "작사 이름", "giftId": 123 }]` |
 | 역만 | `GET /api/awards/?is_from_comment=true`. 역만 종류는 응답의 ID로 선택한다. | `yakumans: [{ "name": "작사 이름", "yakumanId": 456 }]` |
 
+별은 작사별 기본값 0의 정수로 입력하고, 등록 JSON의 `stars` 배열에 `names`와 같은 동·남·서·북 순서로 넣는다.
+
 후원과 역만 카탈로그는 기기에 저장하고, 모달의 후원 새로고침에서 최신 유효 목록을 조회한다. 카드에서 추가·삭제한 항목은 **닫기**에서 대국 초안에 반영한다. 등록 데이터에는 해당 작사의 이름과 항목 ID를 담고 모의 등록에서도 같은 JSON을 확인할 수 있다. 화면 구성은 [후원·역만 추가](screens.md#후원역만-추가)를 따른다.
 
 
