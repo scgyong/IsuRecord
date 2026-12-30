@@ -7,6 +7,11 @@ struct RecordView: View {
     @State private var draft = GameDraft()
     @State private var lastRegisteredDraft: GameDraft?
     @State private var reloadID: UUID?
+    @State private var draftBaseline = GameDraft()
+    @State private var confirmNewGame = false
+    @State private var reloadAfterConfirmation = false
+    @State private var reloadGames: [MavelyClient.RecentGame] = []
+    @State private var reloadedGameID: Int?
     @State private var editor: SeatEditor?
     @State private var nameChange: NameChange?
 
@@ -73,6 +78,9 @@ struct RecordView: View {
                 }
                 .ignoresSafeArea()
             }
+            .onChange(of: draft) { _, current in
+                if current != draftBaseline { reloadedGameID = nil }
+            }
             .toolbar(.hidden, for: .navigationBar)
             .task(id: scenePhase) {
                 guard scenePhase == .active, let client else { return }
@@ -127,6 +135,10 @@ struct RecordView: View {
                     }
                     draft.deposit = deposit
                 }
+            }
+            .alert("새 게임을 입력하시겠습니까?", isPresented: $confirmNewGame) {
+                Button("취소", role: .cancel) {}
+                Button("새 게임", role: .destructive) { beginNewGame(reload: reloadAfterConfirmation) }
             }
             .alert("작사를 바꿀까요?", isPresented: Binding(
                 get: { nameChange != nil },
@@ -199,13 +211,9 @@ struct RecordView: View {
                 guard editor == nil, !isRegistering else { return }
                 scoreScanOpen = true
             },
-            onNewGame: {
-                reloadID = nil
-                lastRegisteredDraft = nil
-                draft.startNewGame()
-            },
+            onNewGame: { requestNewGame(reload: false) },
             onReload: client == nil || !MavelyClient.networkEnabled ? nil : {
-                Task { await reloadRecentPlayers() }
+                requestNewGame(reload: true)
             },
             isReloading: reloadID != nil,
             onName: { editor = SeatEditor(seat: $0, kind: .name($1)) },
@@ -213,6 +221,28 @@ struct RecordView: View {
             onScore: { editor = SeatEditor(seat: $0, kind: .score) }
         )
         .anchorPreference(key: BoardCenterKey.self, value: .center) { $0 }
+    }
+
+    private func requestNewGame(reload: Bool) {
+        if draft != draftBaseline {
+            reloadAfterConfirmation = reload
+            confirmNewGame = true
+        } else {
+            beginNewGame(reload: reload)
+        }
+    }
+
+    private func beginNewGame(reload: Bool) {
+        if reload {
+            Task { await reloadRecentPlayers() }
+        } else {
+            reloadID = nil
+            reloadedGameID = nil
+            reloadGames = []
+            lastRegisteredDraft = nil
+            draft.startNewGame()
+            draftBaseline = draft
+        }
     }
 
     @MainActor
@@ -224,15 +254,26 @@ struct RecordView: View {
         defer { if reloadID == id { reloadID = nil } }
 
         do {
-            let games = try await client.fetchRecentGames(forceRefresh: true)
+            let previousID = draft == draftBaseline ? reloadedGameID : nil
+            let games: [MavelyClient.RecentGame]
+            if previousID != nil {
+                games = reloadGames
+            } else {
+                games = Array(try await client.fetchRecentGames(forceRefresh: true).prefix(5))
+            }
             guard reloadID == id, draft == originalDraft, editor == nil, !scoreScanOpen else { return }
             var namesByWind: [GameDraft.Wind: String] = [:]
-            for seat in games.first?.seats ?? [] {
+            let nextIndex = games.firstIndex { $0.id == previousID }.map { ($0 + 1) % games.count } ?? 0
+            let game = games.isEmpty ? nil : games[nextIndex]
+            for seat in game?.seats ?? [] {
                 guard let value = seat.wind, let wind = GameDraft.Wind(rawValue: value),
                       let name = seat.name, namesByWind[wind] == nil else { continue }
                 namesByWind[wind] = name.trimmingCharacters(in: .whitespacesAndNewlines)
             }
-            if draft.startNewGame(with: namesByWind) {
+            if let game, draft.startNewGame(with: namesByWind) {
+                draftBaseline = draft
+                reloadGames = games
+                reloadedGameID = game.id
                 lastRegisteredDraft = nil
             } else {
                 registrationNotice = RegistrationNotice(
@@ -351,6 +392,8 @@ struct RecordView: View {
                 )
             }
             lastRegisteredDraft = submittedDraft
+            draftBaseline = submittedDraft
+            reloadedGameID = nil
         } catch let error as MavelyGameRegistration.DraftError {
             registrationNotice = RegistrationNotice(title: "입력 확인", message: draftErrorMessage(error))
         } catch {

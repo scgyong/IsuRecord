@@ -81,6 +81,9 @@ public class MainActivity extends Activity {
     private CompletableFuture<Boolean> pendingRegistration;
     private String lastRegisteredDraft;
     private Object reloadRequest;
+    private JSONArray reloadLineups;
+    private int reloadIndex;
+    private String draftBaseline;
     private AlertDialog registrationProgress;
     private final TextView[] scoreLabels = new TextView[4];
     private final ExecutorService directoryWorker = Executors.newSingleThreadExecutor();
@@ -92,6 +95,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        draftBaseline = state == null ? draftFingerprint() : state.getString("draftBaseline", draftFingerprint());
         directory = new PlayerDirectory(this);
         settings = getSharedPreferences("isurecord_settings", MODE_PRIVATE);
         liveRegistration = settings.getBoolean(LIVE_REGISTRATION, false);
@@ -355,6 +359,7 @@ public class MainActivity extends Activity {
         state.putInt("east", east);
         state.putInt("deposit", deposit);
         state.putString("lastRegisteredDraft", lastRegisteredDraft);
+        state.putString("draftBaseline", draftBaseline);
         for (int seat = 0; seat < names.length; seat++) {
             try {
                 state.putString("gifts" + seat, PlayerExtrasDialog.encodeItems(giftsBySeat.get(seat)).toString());
@@ -501,7 +506,7 @@ public class MainActivity extends Activity {
         reload.setBackground(background(Color.WHITE, Color.TRANSPARENT, 10));
         reload.setEnabled(reloadRequest == null && PlayerDirectory.NETWORK_ENABLED);
         reload.setAlpha(reload.isEnabled() ? 1f : 0.5f);
-        reload.setOnClickListener(view -> reloadRecentPlayers());
+        reload.setOnClickListener(view -> requestNewGame(true));
         LinearLayout.LayoutParams reloadParams = new LinearLayout.LayoutParams(horizontal ? dp(44) : -1, dp(40));
         if (horizontal) reloadParams.rightMargin = dp(4);
         else reloadParams.bottomMargin = dp(4);
@@ -510,18 +515,36 @@ public class MainActivity extends Activity {
         Button add = control("+", "새 대국");
         add.setTextSize(21);
         add.setBackground(background(Color.WHITE, Color.TRANSPARENT, 10));
-        add.setOnClickListener(view -> startNewGame());
+        add.setOnClickListener(view -> requestNewGame(false));
         buttons.addView(add, horizontal ? dp(44) : -1, dp(40));
         return buttons;
     }
 
-    private void startNewGame() {
-        resetDraft();
-        render();
+    private void requestNewGame(boolean reload) {
+        if (draftFingerprint().equals(draftBaseline)) {
+            beginNewGame(reload);
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("새 게임을 입력하시겠습니까?")
+                .setNegativeButton("취소", null)
+                .setPositiveButton("새 게임", (dialog, which) -> beginNewGame(reload))
+                .show();
+    }
+
+    private void beginNewGame(boolean reload) {
+        if (reload) {
+            reloadRecentPlayers();
+        } else {
+            resetDraft();
+            draftBaseline = draftFingerprint();
+            render();
+        }
     }
 
     private void resetDraft() {
         reloadRequest = null;
+        reloadLineups = null;
         lastRegisteredDraft = null;
         Arrays.fill(names, "");
         Arrays.fill(scores, STARTING_SCORE);
@@ -678,6 +701,7 @@ public class MainActivity extends Activity {
     }
 
     private void updateScores() {
+        if (reloadLineups != null && !draftFingerprint().equals(draftBaseline)) reloadLineups = null;
         for (int position = 0; position < scores.length; position++) {
             Integer value = scores[position];
             scoreLabels[position].setText(value == null ? "—" : numberFormat.format(value));
@@ -714,26 +738,35 @@ public class MainActivity extends Activity {
         Object request = new Object();
         String originalDraft = draftFingerprint();
         reloadRequest = request;
+        if (reloadLineups != null && originalDraft.equals(draftBaseline)) {
+            finishReload(request, originalDraft, reloadLineups, (reloadIndex + 1) % reloadLineups.length());
+            return;
+        }
         render();
         directoryWorker.submit(() -> {
             try {
-                JSONObject latest = directory.fetchLatestSeats();
-                runOnUiThread(() -> finishReload(request, originalDraft, latest));
+                JSONArray lineups = directory.fetchRecentSeats();
+                runOnUiThread(() -> finishReload(request, originalDraft, lineups, 0));
             } catch (IOException | JSONException error) {
                 Log.w("Mavely", "최근 대국 작사 불러오기 실패: " + error.getClass().getSimpleName());
-                runOnUiThread(() -> finishReload(request, originalDraft, null));
+                runOnUiThread(() -> finishReload(request, originalDraft, null, 0));
             }
         });
     }
 
-    private void finishReload(Object request, String originalDraft, JSONObject latest) {
+    private void finishReload(Object request, String originalDraft, JSONArray lineups, int index) {
         if (reloadRequest != request || isFinishing() || isDestroyed()) return;
         reloadRequest = null;
         boolean available = scoreEditor == null && scoreScanDialog == null
                 && extrasDialog == null && draftFingerprint().equals(originalDraft);
-        if (available && (latest == null || !loadNames(latest))) {
+        JSONObject lineup = lineups == null ? null : lineups.optJSONObject(index);
+        if (available && lineup != null && loadNames(lineup)) {
+            reloadLineups = lineups;
+            reloadIndex = index;
+            draftBaseline = draftFingerprint();
+        } else if (available) {
             new AlertDialog.Builder(this).setTitle("최근 대국 불러오기")
-                    .setMessage(latest == null ? "최근 대국을 불러오지 못했어요. 작성 중인 기록은 유지했어요."
+                    .setMessage(lineups == null ? "최근 대국을 불러오지 못했어요. 작성 중인 기록은 유지했어요."
                             : "최근 대국의 네 작사를 확인할 수 없어요.")
                     .setPositiveButton("확인", null).show();
         }
@@ -860,6 +893,8 @@ public class MainActivity extends Activity {
 
     private void finishRegistration(String title, String message) {
         lastRegisteredDraft = draftFingerprint();
+        draftBaseline = lastRegisteredDraft;
+        reloadLineups = null;
         render();
         new AlertDialog.Builder(this).setTitle(title)
                 .setMessage(message)
