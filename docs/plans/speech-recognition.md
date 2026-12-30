@@ -1,18 +1,18 @@
-# iOS·Android 오프라인 음성 작사 검색
+# iOS·Android 기기 내 음성 입력
 
-각 작사 카드의 이름 왼쪽에 마이크 버튼을 두고, 해당 카드에 붙은 팝업에 결과를 표시한다. 사용자가 한 사람의 이름을 말하면 기기에 저장된 Mavely 작사 명단에서 후보를 찾는다. 사용자가 목록의 항목을 탭하면 해당 카드에 반영한다. 음성 인식 결과와 키보드 검색어는 모두 검색 입력으로 사용한다.
+각 작사 카드의 이름 왼쪽에 마이크 버튼을 두고, 네 카드 가운데의 말풍선 팝업에 결과를 표시한다. 사용자가 한 사람의 이름을 말하면 기기에 저장된 Mavely 작사 명단에서 후보를 찾는다. 사용자가 목록의 항목을 탭하면 해당 카드에 반영한다. 음성 인식 결과와 키보드 검색어는 모두 검색 입력으로 사용한다.
 
 ## iOS API와 오프라인 조건
 
 - 마이크는 `AVAudioEngine`으로 받고, `SFSpeechAudioBufferRecognitionRequest`에 오디오 버퍼를 전달한다. 인식기는 `SFSpeechRecognizer(locale: Locale(identifier: "ko-KR"))`을 사용한다.
 - 인식을 시작하기 전에 한국어 인식기가 생성되는지와 `supportsOnDeviceRecognition`을 확인한다. 지원하는 경우에만 요청의 `requiresOnDeviceRecognition`을 `true`로 설정해 시작한다. 기기에서 인식할 수 없거나 권한이 없으면 사유를 안내하고 이름·초성 검색을 계속 제공한다. [Apple Speech 온디바이스 지원](https://developer.apple.com/documentation/speech/sfspeechrecognizer/supportsondevicerecognition) · [온디바이스 인식 요청](https://developer.apple.com/documentation/speech/sfspeechrecognitionrequest/requiresondevicerecognition)
 - 앱의 권한 설명에 `NSMicrophoneUsageDescription`과 `NSSpeechRecognitionUsageDescription`을 추가한다. 사용자가 마이크 버튼을 처음 눌렀을 때 필요한 권한을 요청한다. 권한 요청 중에도 기록 초안을 유지한다.
-- 마지막으로 정상 수신한 전체 작사 명단과 최근 작사 목록을 앱 저장 공간에 보존한다. 기존 메모리 캐시에 영구 저장을 추가해야 한다. 네트워크가 있을 때 목록을 갱신하고, 오프라인에서는 마지막으로 저장한 전체 명단에서 후보를 찾는다. 처음 실행해 명단이 없다면 온라인에서 한 번 받아야 한다.
+- 마지막으로 정상 수신한 전체 작사 명단과 최근 작사 목록을 앱 저장 공간에 보존한다. iOS는 UserDefaults, Android는 SharedPreferences를 사용한다. 네트워크가 있을 때 목록을 갱신하고, 오프라인에서는 마지막으로 저장한 전체 명단에서 후보를 찾는다. 처음 실행해 명단이 없다면 온라인에서 한 번 받아야 한다.
 
 ## Android API와 오프라인 조건
 
 - Android 12(API 31) 이상에서 `SpeechRecognizer.isOnDeviceRecognitionAvailable()`로 기기의 온디바이스 인식 서비스 지원 여부를 확인하고, 지원하면 `createOnDeviceSpeechRecognizer()`를 사용한다. 인식 언어는 `ko-KR`로 지정하고 마이크 권한(`RECORD_AUDIO`)은 사용자가 마이크 버튼을 눌렀을 때 요청한다.
-- 온디바이스 인식 서비스가 있더라도 한국어 오프라인 인식은 기기와 언어 모델 설치 상태에 따라 달라질 수 있다. Android 13(API 33) 이상에서는 `checkRecognitionSupport()`로 요청과 한국어 모델 상태를 확인할 수 있다. Android 12에서는 온디바이스 서비스로 한국어 요청을 시작할 수 있는지 실기기에서 확인한다.
+- 온디바이스 인식 서비스가 있더라도 한국어 오프라인 인식은 기기와 언어 모델 설치 상태에 따라 달라질 수 있다. 앱은 온디바이스 서비스 지원을 확인한 뒤 한국어 요청을 시작한다. 기기별 한국어 모델 상태와 인식 품질은 실기기에서 확인한다.
 - OS나 기기가 지원하지 않거나 한국어 모델을 사용할 수 없으면 이유를 안내하고 이름·초성 검색을 제공한다. 한국어 모델을 내려받아야 하는 기기에서는 준비 단계에 네트워크가 필요할 수 있다. 오프라인 기능에서는 서버 음성 인식으로 전환하지 않는다.
 - 작사 명단과 최근 대국 캐시는 iOS와 같은 원칙으로 기기에 저장한다. 음성 인식, 명단 후보 계산, 캐시를 이용한 정렬은 오프라인에서 진행하며, 마지막 대국을 새로 확인할 때만 네트워크를 사용한다. [Android SpeechRecognizer](https://developer.android.com/reference/android/speech/SpeechRecognizer) · [Android RecognitionSupport](https://developer.android.com/reference/android/speech/RecognitionSupport)
 
@@ -66,3 +66,7 @@ Mavely의 실제 HTTP 조회는 iOS Xcode 콘솔과 Android Logcat의 `Mavely` �
 ## 점수 음성 입력
 
 작사 검색과 동일한 기기 내 한국어 인식을 사용한다. 숫자 자릿수나 한국어 수 표현만 해석해 점수 휠을 채우고, 입력 버튼으로 확정한다. 한국어 오프라인 인식이 지원되지 않으면 휠과 키패드로 입력한다. [점수 음성 입력 규칙](screens.md#점수-입력과-수정)
+
+## 후원 음성 검색
+
+두 플랫폼의 후원 캡슐에서 마이크를 누르면 인식 결과가 검색창에 표시되고 후원 목록에서 후보를 찾는다. 후보를 선택하고 **추가**를 눌러 확정한다. 이름·초성 검색과 목록 새로고침도 제공한다. [후원 화면 흐름](screens.md#후원역만-추가)

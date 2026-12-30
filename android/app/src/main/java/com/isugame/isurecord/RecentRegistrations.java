@@ -94,6 +94,23 @@ final class RecentRegistrations {
         }
     }
 
+    JSONObject webWriteTokens() throws JSONException {
+        synchronized (LOCK) {
+            JSONObject entries = read();
+            long now = System.currentTimeMillis();
+            if (prune(entries, now)) write(entries);
+            JSONObject tokens = new JSONObject();
+            for (java.util.Iterator<String> keys = entries.keys(); keys.hasNext();) {
+                String id = keys.next();
+                JSONObject entry = entries.getJSONObject(id);
+                if (entry.optLong("createdAt") <= now) {
+                    tokens.put("game_write_token:" + id, entry.getString("write_token"));
+                }
+            }
+            return tokens;
+        }
+    }
+
     private JSONObject read() throws JSONException {
         return new JSONObject(storage.getString(KEY, "{}"));
     }

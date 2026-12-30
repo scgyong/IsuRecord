@@ -1,161 +1,106 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="925" viewBox="0 0 1120 925" role="img" aria-labelledby="title desc"><title id="title">IsuRecord 예상 화면</title><desc id="desc">대국 기록, 작사 편집의 키패드와 다이얼, 세로 및 가로 스캔 시안</desc><style>text{font-family:system-ui,Apple SD Gothic Neo,Malgun Gothic,sans-serif}</style>
-<rect x="0" y="0" width="1120" height="925" rx="0" fill="#edf3ef" stroke="none"/>
-<text x="24" y="34" font-size="23" font-weight="750" fill="#182b25" text-anchor="start">IsuRecord 예상 화면</text>
-<rect x="24" y="58" width="256" height="485" rx="20" fill="#f9fbfa" stroke="#c5d5ce"/>
-<text x="40" y="87" font-size="17" font-weight="750" fill="#182b25" text-anchor="start">대국 기록</text>
-<rect x="296" y="58" width="256" height="485" rx="20" fill="#f9fbfa" stroke="#c5d5ce"/>
-<text x="312" y="87" font-size="17" font-weight="750" fill="#182b25" text-anchor="start">작사 편집 · 키패드</text>
-<rect x="568" y="58" width="256" height="485" rx="20" fill="#f9fbfa" stroke="#c5d5ce"/>
-<text x="584" y="87" font-size="17" font-weight="750" fill="#182b25" text-anchor="start">작사 편집 · 다이얼</text>
-<rect x="840" y="58" width="256" height="485" rx="20" fill="#f9fbfa" stroke="#c5d5ce"/>
-<text x="856" y="87" font-size="17" font-weight="750" fill="#182b25" text-anchor="start">점수 스캔 · 세로</text>
-<text x="40" y="115" font-size="12" font-weight="500" fill="#146653" text-anchor="start">Mavely 기록</text>
-<text x="264" y="115" font-size="12" font-weight="500" fill="#146653" text-anchor="end">설정</text>
-<rect x="89" y="139" width="126" height="74" rx="12" fill="#fff" stroke="#d2e0d9"/>
-<rect x="95" y="143" width="24" height="23" rx="5" fill="#fff" stroke="#146653"/>
-<text x="107" y="159" font-size="12" font-weight="750" fill="#146653" text-anchor="middle">西</text>
-<text x="167" y="160" font-size="15" font-weight="750" fill="#182b25" text-anchor="middle">17,400</text>
-<text x="152.0" y="198" font-size="10" font-weight="650" fill="#182b25" text-anchor="middle">이름 · 후원·역만</text>
-<rect x="36" y="224" width="112" height="74" rx="12" fill="#fff" stroke="#d2e0d9"/>
-<rect x="42" y="228" width="24" height="23" rx="5" fill="#fff" stroke="#146653"/>
-<text x="54" y="244" font-size="12" font-weight="750" fill="#146653" text-anchor="middle">北</text>
-<text x="107" y="245" font-size="15" font-weight="750" fill="#182b25" text-anchor="middle">38,600</text>
-<text x="92.0" y="283" font-size="10" font-weight="650" fill="#182b25" text-anchor="middle">이름 · 후원·역만</text>
-<rect x="156" y="224" width="112" height="74" rx="12" fill="#fff" stroke="#d2e0d9"/>
-<rect x="162" y="228" width="24" height="23" rx="5" fill="#fff" stroke="#146653"/>
-<text x="174" y="244" font-size="12" font-weight="750" fill="#146653" text-anchor="middle">南</text>
-<text x="227" y="245" font-size="15" font-weight="750" fill="#182b25" text-anchor="middle">21,200</text>
-<text x="212.0" y="283" font-size="10" font-weight="650" fill="#182b25" text-anchor="middle">이름 · 후원·역만</text>
-<rect x="89" y="309" width="126" height="74" rx="12" fill="#fff" stroke="#d2e0d9"/>
-<rect x="95" y="313" width="24" height="23" rx="5" fill="#146653" stroke="#146653"/>
-<text x="107" y="329" font-size="12" font-weight="750" fill="#fff" text-anchor="middle">東</text>
-<text x="167" y="330" font-size="15" font-weight="750" fill="#182b25" text-anchor="middle">20,800</text>
-<text x="152.0" y="368" font-size="10" font-weight="650" fill="#182b25" text-anchor="middle">이름 · 후원·역만</text>
-<text x="40" y="416" font-size="13" font-weight="500" fill="#182b25" text-anchor="start">점수 합계 98,000</text>
-<text x="40" y="447" font-size="13" font-weight="500" fill="#182b25" text-anchor="start">공탁금    [−]    2,000    [+]</text>
-<rect x="40" y="489" width="104" height="34" rx="12" fill="#e5efeb" stroke="none"/>
-<text x="92.0" y="511" font-size="13" font-weight="650" fill="#164f41" text-anchor="middle">카메라</text>
-<rect x="154" y="489" width="110" height="34" rx="12" fill="#146653" stroke="none"/>
-<text x="209.0" y="511" font-size="13" font-weight="650" fill="#fff" text-anchor="middle">기록</text>
-<text x="312" y="120" font-size="15" font-weight="700" fill="#182b25" text-anchor="start">北 · 김작사</text>
-<text x="312" y="146" font-size="12" font-weight="500" fill="#146653" text-anchor="start">이름 변경</text>
-<text x="536" y="146" font-size="12" font-weight="500" fill="#146653" text-anchor="end">후원·역만</text>
-<text x="424" y="207" font-size="33" font-weight="750" fill="#182b25" text-anchor="middle">25,800</text>
-<rect x="312" y="229" width="108" height="34" rx="12" fill="#146653" stroke="none"/>
-<text x="366.0" y="251" font-size="13" font-weight="650" fill="#fff" text-anchor="middle">키패드</text>
-<rect x="428" y="229" width="108" height="34" rx="12" fill="#e5efeb" stroke="none"/>
-<text x="482.0" y="251" font-size="13" font-weight="650" fill="#164f41" text-anchor="middle">다이얼</text>
-<rect x="312" y="282" width="69" height="34" rx="12" fill="#e5efeb" stroke="none"/>
-<text x="346.5" y="304" font-size="13" font-weight="650" fill="#164f41" text-anchor="middle">1</text>
-<rect x="388" y="282" width="69" height="34" rx="12" fill="#e5efeb" stroke="none"/>
-<text x="422.5" y="304" font-size="13" font-weight="650" fill="#164f41" text-anchor="middle">2</text>
-<rect x="464" y="282" width="69" height="34" rx="12" fill="#e5efeb" stroke="none"/>
-<text x="498.5" y="304" font-size="13" font-weight="650" fill="#164f41" text-anchor="middle">3</text>
-<rect x="312" y="325" width="69" height="34" rx="12" fill="#e5efeb" stroke="none"/>
-<text x="346.5" y="347" font-size="13" font-weight="650" fill="#164f41" text-anchor="middle">4</text>
-<rect x="388" y="325" width="69" height="34" rx="12" fill="#e5efeb" stroke="none"/>
-<text x="422.5" y="347" font-size="13" font-weight="650" fill="#164f41" text-anchor="middle">5</text>
-<rect x="464" y="325" width="69" height="34" rx="12" fill="#e5efeb" stroke="none"/>
-<text x="498.5" y="347" font-size="13" font-weight="650" fill="#164f41" text-anchor="middle">6</text>
-<rect x="312" y="368" width="69" height="34" rx="12" fill="#e5efeb" stroke="none"/>
-<text x="346.5" y="390" font-size="13" font-weight="650" fill="#164f41" text-anchor="middle">7</text>
-<rect x="388" y="368" width="69" height="34" rx="12" fill="#e5efeb" stroke="none"/>
-<text x="422.5" y="390" font-size="13" font-weight="650" fill="#164f41" text-anchor="middle">8</text>
-<rect x="464" y="368" width="69" height="34" rx="12" fill="#e5efeb" stroke="none"/>
-<text x="498.5" y="390" font-size="13" font-weight="650" fill="#164f41" text-anchor="middle">9</text>
-<rect x="312" y="411" width="69" height="34" rx="12" fill="#e5efeb" stroke="none"/>
-<text x="346.5" y="433" font-size="13" font-weight="650" fill="#164f41" text-anchor="middle">±</text>
-<rect x="388" y="411" width="69" height="34" rx="12" fill="#e5efeb" stroke="none"/>
-<text x="422.5" y="433" font-size="13" font-weight="650" fill="#164f41" text-anchor="middle">0</text>
-<rect x="464" y="411" width="69" height="34" rx="12" fill="#e5efeb" stroke="none"/>
-<text x="498.5" y="433" font-size="13" font-weight="650" fill="#164f41" text-anchor="middle">⌫</text>
-<rect x="312" y="489" width="104" height="34" rx="12" fill="#e5efeb" stroke="none"/>
-<text x="364.0" y="511" font-size="13" font-weight="650" fill="#164f41" text-anchor="middle">취소</text>
-<rect x="426" y="489" width="110" height="34" rx="12" fill="#146653" stroke="none"/>
-<text x="481.0" y="511" font-size="13" font-weight="650" fill="#fff" text-anchor="middle">다음</text>
-<text x="584" y="120" font-size="15" font-weight="700" fill="#182b25" text-anchor="start">北 · 김작사</text>
-<text x="584" y="146" font-size="12" font-weight="500" fill="#146653" text-anchor="start">이름 변경</text>
-<text x="808" y="146" font-size="12" font-weight="500" fill="#146653" text-anchor="end">후원·역만</text>
-<text x="696" y="207" font-size="33" font-weight="750" fill="#182b25" text-anchor="middle">25,800</text>
-<rect x="584" y="229" width="108" height="34" rx="12" fill="#e5efeb" stroke="none"/>
-<text x="638.0" y="251" font-size="13" font-weight="650" fill="#164f41" text-anchor="middle">키패드</text>
-<rect x="700" y="229" width="108" height="34" rx="12" fill="#146653" stroke="none"/>
-<text x="754.0" y="251" font-size="13" font-weight="650" fill="#fff" text-anchor="middle">다이얼</text>
-<text x="696" y="306" font-size="13" font-weight="500" fill="#182b25" text-anchor="middle">한 눈금 100점</text>
-<rect x="592" y="342" width="2" height="18" rx="1" fill="#829b91" stroke="none"/>
-<rect x="605" y="350" width="2" height="10" rx="1" fill="#829b91" stroke="none"/>
-<rect x="618" y="350" width="2" height="10" rx="1" fill="#829b91" stroke="none"/>
-<rect x="631" y="350" width="2" height="10" rx="1" fill="#829b91" stroke="none"/>
-<rect x="644" y="342" width="2" height="18" rx="1" fill="#829b91" stroke="none"/>
-<rect x="657" y="350" width="2" height="10" rx="1" fill="#829b91" stroke="none"/>
-<rect x="670" y="350" width="2" height="10" rx="1" fill="#829b91" stroke="none"/>
-<rect x="683" y="350" width="2" height="10" rx="1" fill="#829b91" stroke="none"/>
-<rect x="696" y="334" width="2" height="26" rx="1" fill="#146653" stroke="none"/>
-<rect x="709" y="350" width="2" height="10" rx="1" fill="#829b91" stroke="none"/>
-<rect x="722" y="350" width="2" height="10" rx="1" fill="#829b91" stroke="none"/>
-<rect x="735" y="350" width="2" height="10" rx="1" fill="#829b91" stroke="none"/>
-<rect x="748" y="342" width="2" height="18" rx="1" fill="#829b91" stroke="none"/>
-<rect x="761" y="350" width="2" height="10" rx="1" fill="#829b91" stroke="none"/>
-<rect x="774" y="350" width="2" height="10" rx="1" fill="#829b91" stroke="none"/>
-<rect x="787" y="350" width="2" height="10" rx="1" fill="#829b91" stroke="none"/>
-<rect x="800" y="342" width="2" height="18" rx="1" fill="#829b91" stroke="none"/>
-<text x="593" y="382" font-size="11" font-weight="500" fill="#182b25" text-anchor="middle">25,000</text>
-<text x="696" y="382" font-size="11" font-weight="500" fill="#182b25" text-anchor="middle">25,800</text>
-<text x="799" y="382" font-size="11" font-weight="500" fill="#182b25" text-anchor="middle">26,600</text>
-<rect x="584" y="409" width="108" height="34" rx="12" fill="#e5efeb" stroke="none"/>
-<text x="638.0" y="431" font-size="13" font-weight="650" fill="#164f41" text-anchor="middle">−10,000</text>
-<rect x="700" y="409" width="108" height="34" rx="12" fill="#e5efeb" stroke="none"/>
-<text x="754.0" y="431" font-size="13" font-weight="650" fill="#164f41" text-anchor="middle">+10,000</text>
-<rect x="584" y="489" width="104" height="34" rx="12" fill="#e5efeb" stroke="none"/>
-<text x="636.0" y="511" font-size="13" font-weight="650" fill="#164f41" text-anchor="middle">취소</text>
-<rect x="698" y="489" width="110" height="34" rx="12" fill="#146653" stroke="none"/>
-<text x="753.0" y="511" font-size="13" font-weight="650" fill="#fff" text-anchor="middle">다음</text>
-<text x="856" y="118" font-size="13" font-weight="500" fill="#146653" text-anchor="start">REX-III ▾</text>
-<rect x="856" y="138" width="224" height="146" rx="10" fill="#245747" stroke="none"/>
-<rect x="868" y="151" width="200" height="18" rx="4" fill="#e4ebe4" stroke="none"/>
-<rect x="870" y="176" width="196" height="97" rx="6" fill="#172620" stroke="none"/>
-<rect x="942.0" y="190.16" width="52" height="23" rx="4" fill="none" stroke="#79d8ac"/>
-<text x="968.0" y="207.16" font-size="14" font-weight="750" fill="#ff9581" text-anchor="middle">0174</text>
-<rect x="881.52" y="229.57999999999998" width="52" height="23" rx="4" fill="none" stroke="#79d8ac"/>
-<text x="907.52" y="246.57999999999998" font-size="14" font-weight="750" fill="#ff9581" text-anchor="middle">0386</text>
-<rect x="942.0" y="229.57999999999998" width="52" height="23" rx="4" fill="none" stroke="#79d8ac"/>
-<text x="968.0" y="246.57999999999998" font-size="14" font-weight="750" fill="#ff9581" text-anchor="middle">0208</text>
-<rect x="1002.48" y="229.57999999999998" width="52" height="23" rx="4" fill="none" stroke="#79d8ac"/>
-<text x="1028.48" y="246.57999999999998" font-size="14" font-weight="750" fill="#ff9581" text-anchor="middle">0212</text>
-<text x="968.0" y="310" font-size="13" font-weight="700" fill="#182b25" text-anchor="middle">西 17,400</text>
-<text x="858" y="333" font-size="12" font-weight="700" fill="#182b25" text-anchor="start">北 38,600</text>
-<text x="1078" y="333" font-size="12" font-weight="700" fill="#182b25" text-anchor="end">南 21,200</text>
-<text x="968.0" y="356" font-size="13" font-weight="750" fill="#146653" text-anchor="middle">東 20,800</text>
-<text x="856" y="391" font-size="14" font-weight="700" fill="#182b25" text-anchor="start">98,000 / 100,000</text>
-<text x="856" y="420" font-size="13" font-weight="500" fill="#182b25" text-anchor="start">공탁금    [−]    0    [+]</text>
-<text x="856" y="447" font-size="12" font-weight="500" fill="#146653" text-anchor="start">기준까지 2,000점</text>
-<rect x="856" y="489" width="105" height="34" rx="12" fill="#e5efeb" stroke="none"/>
-<text x="908.5" y="511" font-size="13" font-weight="650" fill="#164f41" text-anchor="middle">수동 입력</text>
-<rect x="968" y="489" width="112" height="34" rx="12" fill="#146653" stroke="none"/>
-<text x="1024.0" y="511" font-size="13" font-weight="650" fill="#fff" text-anchor="middle">그대로 저장</text>
-<rect x="24" y="576" width="1072" height="325" rx="20" fill="#f9fbfa" stroke="#c5d5ce"/>
-<text x="40" y="605" font-size="17" font-weight="750" fill="#182b25" text-anchor="start">점수 스캔 · 가로</text>
-<text x="520" y="605" font-size="13" font-weight="500" fill="#146653" text-anchor="end">REX-III ▾</text>
-<rect x="40" y="626" width="526" height="250" rx="10" fill="#245747" stroke="none"/>
-<rect x="52" y="639" width="502" height="18" rx="4" fill="#e4ebe4" stroke="none"/>
-<rect x="54" y="664" width="498" height="201" rx="6" fill="#172620" stroke="none"/>
-<rect x="277.0" y="726.0" width="52" height="23" rx="4" fill="none" stroke="#79d8ac"/>
-<text x="303.0" y="743.0" font-size="14" font-weight="750" fill="#ff9581" text-anchor="middle">0174</text>
-<rect x="134.98000000000002" y="793.5" width="52" height="23" rx="4" fill="none" stroke="#79d8ac"/>
-<text x="160.98000000000002" y="810.5" font-size="14" font-weight="750" fill="#ff9581" text-anchor="middle">0386</text>
-<rect x="277.0" y="793.5" width="52" height="23" rx="4" fill="none" stroke="#79d8ac"/>
-<text x="303.0" y="810.5" font-size="14" font-weight="750" fill="#ff9581" text-anchor="middle">0208</text>
-<rect x="419.02" y="793.5" width="52" height="23" rx="4" fill="none" stroke="#79d8ac"/>
-<text x="445.02" y="810.5" font-size="14" font-weight="750" fill="#ff9581" text-anchor="middle">0212</text>
-<text x="831.0" y="650" font-size="13" font-weight="700" fill="#182b25" text-anchor="middle">西 17,400</text>
-<text x="600" y="673" font-size="12" font-weight="700" fill="#182b25" text-anchor="start">北 38,600</text>
-<text x="1062" y="673" font-size="12" font-weight="700" fill="#182b25" text-anchor="end">南 21,200</text>
-<text x="831.0" y="696" font-size="13" font-weight="750" fill="#146653" text-anchor="middle">東 20,800</text>
-<text x="598" y="737" font-size="16" font-weight="700" fill="#182b25" text-anchor="start">점수 합계 98,000 / 기준 100,000</text>
-<text x="598" y="768" font-size="15" font-weight="500" fill="#182b25" text-anchor="start">공탁금     [−]     1,000     [+]</text>
-<text x="598" y="797" font-size="13" font-weight="500" fill="#146653" text-anchor="start">반영 합계 99,000 · 기준까지 1,000점</text>
-<rect x="598" y="835" width="148" height="34" rx="12" fill="#e5efeb" stroke="none"/>
-<text x="672.0" y="857" font-size="13" font-weight="650" fill="#164f41" text-anchor="middle">수동 입력</text>
-<rect x="760" y="835" width="168" height="34" rx="12" fill="#146653" stroke="none"/>
-<text x="844.0" y="857" font-size="13" font-weight="650" fill="#fff" text-anchor="middle">그대로 저장</text>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 365" role="img" aria-label="IsuRecord 현재 화면 배치도">
+<rect width="940" height="365" fill="#f4f7f6"/>
+<g font-family="sans-serif" fill="#182b25" text-anchor="middle">
+<text x="130" y="28" font-size="15">세로 기록 화면</text>
+<rect x="10" y="45" width="240" height="305" rx="8" fill="#e8f1ed" stroke="#81988e"/>
+<rect x="89" y="63" width="82" height="64" rx="8" fill="white" stroke="#81988e"/>
+<text x="130" y="80" font-size="11">西 25,000</text>
+<text x="130" y="99" font-size="11">♩  작사</text>
+<text x="130" y="117" font-size="11">별 · 역만/후원</text>
+<rect x="89" y="203" width="82" height="64" rx="8" fill="white" stroke="#81988e"/>
+<text x="130" y="220" font-size="11">東 25,000</text>
+<text x="130" y="239" font-size="11">♩  작사</text>
+<text x="130" y="257" font-size="11">별 · 역만/후원</text>
+<rect x="35" y="133" width="82" height="64" rx="8" fill="white" stroke="#81988e"/>
+<text x="76" y="150" font-size="11">北 25,000</text>
+<text x="76" y="169" font-size="11">♩  작사</text>
+<text x="76" y="187" font-size="11">별 · 역만/후원</text>
+<rect x="143" y="133" width="82" height="64" rx="8" fill="white" stroke="#81988e"/>
+<text x="184" y="150" font-size="11">南 25,000</text>
+<text x="184" y="169" font-size="11">♩  작사</text>
+<text x="184" y="187" font-size="11">별 · 역만/후원</text>
+<rect x="18" y="77" width="42" height="26" rx="8" fill="white" stroke="#81988e"/>
+<text x="39.0" y="95.0" font-size="13">⌂</text>
+<rect x="203" y="77" width="42" height="26" rx="8" fill="white" stroke="#81988e"/>
+<text x="224.0" y="95.0" font-size="13">⚙</text>
+<rect x="20" y="222" width="42" height="26" rx="8" fill="white" stroke="#81988e"/>
+<text x="41.0" y="240.0" font-size="13">카메라</text>
+<rect x="201" y="201" width="42" height="26" rx="8" fill="white" stroke="#81988e"/>
+<text x="222.0" y="219.0" font-size="13">↻</text>
+<rect x="201" y="233" width="42" height="26" rx="8" fill="white" stroke="#81988e"/>
+<text x="222.0" y="251.0" font-size="13">+</text>
+<rect x="32" y="275" width="196" height="62" rx="8" fill="white" stroke="#81988e"/>
+<text x="130" y="294" font-size="13">기록 입력 · 공탁금 − 0 +</text>
+<text x="130" y="320" font-size="13">합계 100,000 · 등록</text>
+<text x="469" y="28" font-size="15">가로 기록 화면</text>
+<rect x="270" y="45" width="398" height="305" rx="8" fill="#e8f1ed" stroke="#81988e"/>
+<rect x="371" y="92" width="82" height="64" rx="8" fill="white" stroke="#81988e"/>
+<text x="412" y="109" font-size="11">西 25,000</text>
+<text x="412" y="128" font-size="11">♩  작사</text>
+<text x="412" y="146" font-size="11">별 · 역만/후원</text>
+<rect x="371" y="160" width="82" height="64" rx="8" fill="white" stroke="#81988e"/>
+<text x="412" y="177" font-size="11">東 25,000</text>
+<text x="412" y="196" font-size="11">♩  작사</text>
+<text x="412" y="214" font-size="11">별 · 역만/후원</text>
+<rect x="282" y="125" width="82" height="64" rx="8" fill="white" stroke="#81988e"/>
+<text x="323" y="142" font-size="11">北 25,000</text>
+<text x="323" y="161" font-size="11">♩  작사</text>
+<text x="323" y="179" font-size="11">별 · 역만/후원</text>
+<rect x="460" y="125" width="82" height="64" rx="8" fill="white" stroke="#81988e"/>
+<text x="501" y="142" font-size="11">南 25,000</text>
+<text x="501" y="161" font-size="11">♩  작사</text>
+<text x="501" y="179" font-size="11">별 · 역만/후원</text>
+<rect x="301" y="87" width="42" height="26" rx="8" fill="white" stroke="#81988e"/>
+<text x="322.0" y="105.0" font-size="13">⌂</text>
+<rect x="480" y="87" width="42" height="26" rx="8" fill="white" stroke="#81988e"/>
+<text x="501.0" y="105.0" font-size="13">⚙</text>
+<rect x="302" y="197" width="42" height="26" rx="8" fill="white" stroke="#81988e"/>
+<text x="323.0" y="215.0" font-size="13">카메라</text>
+<rect x="459" y="197" width="42" height="26" rx="8" fill="white" stroke="#81988e"/>
+<text x="480.0" y="215.0" font-size="13">↻</text>
+<rect x="504" y="197" width="42" height="26" rx="8" fill="white" stroke="#81988e"/>
+<text x="525.0" y="215.0" font-size="13">+</text>
+<rect x="551" y="102" width="107" height="130" rx="8" fill="white" stroke="#81988e"/>
+<text x="604" y="125" font-size="13">기록 입력</text>
+<text x="604" y="154" font-size="13">공탁금 − 0 +</text>
+<text x="604" y="179" font-size="13">합계 100,000</text>
+<text x="604" y="211" font-size="13">등록</text>
+<text x="808" y="28" font-size="15">점수 입력 팝업</text>
+<path d="M799 59 L808 46 L817 59" fill="white" stroke="#81988e"/>
+<rect x="698" y="59" width="220" height="280" rx="8" fill="white" stroke="#81988e"/>
+<text x="808" y="86" font-size="13">西  작사   25,000점   ♩</text>
+<rect x="708" y="104" width="38" height="39" rx="8" fill="white" stroke="#81988e"/>
+<text x="727.0" y="128.5" font-size="13">+</text>
+<rect x="748" y="104" width="38" height="39" rx="8" fill="white" stroke="#81988e"/>
+<text x="767.0" y="128.5" font-size="13">2</text>
+<rect x="788" y="104" width="38" height="39" rx="8" fill="white" stroke="#81988e"/>
+<text x="807.0" y="128.5" font-size="13">5</text>
+<rect x="828" y="104" width="38" height="39" rx="8" fill="white" stroke="#81988e"/>
+<text x="847.0" y="128.5" font-size="13">0</text>
+<rect x="868" y="104" width="38" height="39" rx="8" fill="white" stroke="#81988e"/>
+<text x="887.0" y="128.5" font-size="13">00</text>
+<rect x="710" y="157" width="62" height="35" rx="8" fill="#f5f7f6" stroke="#81988e"/>
+<text x="741.0" y="179.5" font-size="13">7</text>
+<rect x="777" y="157" width="62" height="35" rx="8" fill="#f5f7f6" stroke="#81988e"/>
+<text x="808.0" y="179.5" font-size="13">8</text>
+<rect x="844" y="157" width="62" height="35" rx="8" fill="#f5f7f6" stroke="#81988e"/>
+<text x="875.0" y="179.5" font-size="13">9</text>
+<rect x="710" y="199" width="62" height="35" rx="8" fill="#f5f7f6" stroke="#81988e"/>
+<text x="741.0" y="221.5" font-size="13">4</text>
+<rect x="777" y="199" width="62" height="35" rx="8" fill="#f5f7f6" stroke="#81988e"/>
+<text x="808.0" y="221.5" font-size="13">5</text>
+<rect x="844" y="199" width="62" height="35" rx="8" fill="#f5f7f6" stroke="#81988e"/>
+<text x="875.0" y="221.5" font-size="13">6</text>
+<rect x="710" y="241" width="62" height="35" rx="8" fill="#f5f7f6" stroke="#81988e"/>
+<text x="741.0" y="263.5" font-size="13">1</text>
+<rect x="777" y="241" width="62" height="35" rx="8" fill="#f5f7f6" stroke="#81988e"/>
+<text x="808.0" y="263.5" font-size="13">2</text>
+<rect x="844" y="241" width="62" height="35" rx="8" fill="#f5f7f6" stroke="#81988e"/>
+<text x="875.0" y="263.5" font-size="13">3</text>
+<rect x="710" y="283" width="62" height="35" rx="8" fill="#f5f7f6" stroke="#81988e"/>
+<text x="741.0" y="305.5" font-size="13">0</text>
+<rect x="777" y="283" width="62" height="35" rx="8" fill="#dcece5" stroke="#81988e"/>
+<text x="808.0" y="305.5" font-size="13">나머지</text>
+<rect x="844" y="283" width="62" height="35" rx="8" fill="#dcece5" stroke="#81988e"/>
+<text x="875.0" y="305.5" font-size="13">입력</text>
+</g></svg>

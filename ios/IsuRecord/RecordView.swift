@@ -381,7 +381,25 @@ struct RecordView: View {
 
 private struct MavelyWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
-        let webView = WKWebView()
+        let configuration = WKWebViewConfiguration()
+        if let tokens = try? RecentRegistrations().webWriteTokens(), !tokens.isEmpty,
+           let data = try? JSONEncoder().encode(tokens) {
+            let json = String(decoding: data, as: UTF8.self)
+            let source = """
+            (() => {
+                if (location.origin !== 'https://mavely.isugame.com') return;
+                try {
+                    for (const [key, token] of Object.entries(\(json))) {
+                        if (!localStorage.getItem(key)) localStorage.setItem(key, token);
+                    }
+                } catch {}
+            })();
+            """
+            configuration.userContentController.addUserScript(
+                WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+            )
+        }
+        let webView = WKWebView(frame: .zero, configuration: configuration)
         if let url = URL(string: "https://mavely.isugame.com") {
             webView.load(URLRequest(url: url))
         }

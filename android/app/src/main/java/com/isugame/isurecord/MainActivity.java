@@ -8,6 +8,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.content.res.Configuration;
 import android.os.Build;
@@ -196,7 +197,36 @@ public class MainActivity extends Activity {
         body.addView(header, -1, -2);
 
         WebView webView = new WebView(this);
-        webView.setWebViewClient(new WebViewClient());
+        webView.setWebViewClient(new WebViewClient() {
+            private boolean seeded;
+
+            @Override public void onPageFinished(WebView view, String url) {
+                Uri page = Uri.parse(url);
+                if (seeded || !"https".equals(page.getScheme())
+                        || !"mavely.isugame.com".equals(page.getHost())
+                        || (page.getPort() != -1 && page.getPort() != 443)
+                        || !url.equals(view.getUrl())) return;
+                try {
+                    JSONObject tokens = new RecentRegistrations(MainActivity.this).webWriteTokens();
+                    if (tokens.length() == 0) return;
+                    seeded = true;
+                    String script = "(() => {"
+                            + "if (location.origin !== 'https://mavely.isugame.com') return false;"
+                            + "let changed = false;"
+                            + "try { for (const [key, token] of Object.entries(" + tokens + ")) {"
+                            + "if (!localStorage.getItem(key)) { localStorage.setItem(key, token); changed = true; }"
+                            + "} } catch {}"
+                            + "return changed; })()";
+                    view.evaluateJavascript(script, changed -> {
+                        if (modal.isShowing() && "true".equals(changed) && url.equals(view.getUrl())) {
+                            view.reload();
+                        }
+                    });
+                } catch (JSONException ignored) {
+                    // The site remains available when saved receipts cannot be read.
+                }
+            }
+        });
         webView.getSettings().setJavaScriptEnabled(true);
         webView.getSettings().setDomStorageEnabled(true);
         body.addView(webView, new LinearLayout.LayoutParams(-1, 0, 1));

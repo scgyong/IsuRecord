@@ -88,6 +88,15 @@ struct RecentRegistrations {
             .sorted { ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast) }
     }
 
+    func webWriteTokens(now: Date = .now) throws -> [String: String] {
+        reconcile(now: now)
+        var tokens: [String: String] = [:]
+        for entry in try read() where entry.createdAt.map({ $0 <= now }) ?? true {
+            tokens["game_write_token:\(entry.gameID)"] = entry.writeToken
+        }
+        return tokens
+    }
+
     private func read() throws -> [Entry] {
         guard let data = defaults.data(forKey: key) else { return [] }
         return try JSONDecoder().decode([Entry].self, from: data)
