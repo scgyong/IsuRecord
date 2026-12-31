@@ -11,6 +11,7 @@ struct SeatCardView: View {
     var onName: (PlayerPickerMode) -> Void = { _ in }
     var isLifted = false
     var isSwapCandidate = false
+    var hasDuplicateName = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -94,17 +95,17 @@ struct SeatCardView: View {
         Color.clear
         .padding(10)
         .frame(maxWidth: 224, maxHeight: .infinity)
-        .background(Color.white.opacity(0.75), in: RoundedRectangle(cornerRadius: 12))
+        .background((hasDuplicateName ? Color(red: 1, green: 0.84, blue: 0.84) : Color.white).opacity(0.75), in: RoundedRectangle(cornerRadius: 12))
         .environment(\.colorScheme, .light)
         .overlay {
             RoundedRectangle(cornerRadius: 12)
                 .strokeBorder(
-                    isLifted || isSwapCandidate ? Color.teal : Color(white: 0.72),
-                    lineWidth: isLifted ? 3 : (isSwapCandidate ? 2 : 1)
+                    isLifted || isSwapCandidate ? Color.teal : (hasDuplicateName ? Color.red : Color(white: 0.72)),
+                    lineWidth: isLifted || hasDuplicateName ? 3 : (isSwapCandidate ? 2 : 1)
                 )
         }
         .contentShape(Rectangle())
-        .accessibilityLabel("\(wind.rawValue) 작사 검색")
+        .accessibilityLabel(hasDuplicateName ? "\(wind.rawValue) 작사 검색, 중복 작사" : "\(wind.rawValue) 작사 검색")
         .accessibilityValue("\(player.name.isEmpty ? "작사 미선택" : player.name), 점수 \(player.score.map(String.init) ?? "미입력")")
     }
 

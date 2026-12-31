@@ -5,24 +5,33 @@ struct SeatEditorBubble<Content: View>: View {
     let availableSize: CGSize
     let boardCenter: CGPoint
     var bottomExtension: CGFloat = 0
+    var allowsOutsideDismiss = true
     let onDismiss: () -> Void
     @ViewBuilder var content: () -> Content
+    @State private var cancelFlash = 0
 
     var body: some View {
         let marginX: CGFloat = 22
         let marginY: CGFloat = 18
         let width = min(360, max(0, availableSize.width - 2 * marginX))
-        let height = min(450, max(0, availableSize.height + bottomExtension - 2 * marginY))
+        let maximumHeight: CGFloat = availableSize.height > availableSize.width ? 474 : 450
+        let height = min(maximumHeight, max(0, availableSize.height + bottomExtension - 2 * marginY))
         let insetX = width / 2 + marginX
         let insetY = height / 2 + marginY
         ZStack {
-            Color.black.opacity(0.22)
+            Color.black.opacity(allowsOutsideDismiss ? 0.22 : 0.60)
+                .ignoresSafeArea(.container, edges: .all)
                 .contentShape(Rectangle())
-                .onTapGesture(perform: onDismiss)
+                .onTapGesture {
+                    if allowsOutsideDismiss { onDismiss() }
+                    else { cancelFlash += 1 }
+                }
+                .animation(.easeInOut(duration: 0.18), value: allowsOutsideDismiss)
                 .accessibilityHidden(true)
 
             content()
                 .environment(\.colorScheme, .light)
+                .environment(\.seatEditorCancelFlash, cancelFlash)
                 // Only the bubble background and its tail may extend below the safe area.
                 .padding(.bottom, max(0, bottomExtension - marginY))
                 .frame(width: width, height: height)
@@ -87,4 +96,63 @@ private struct SeatBubbleShape: Shape {
         Text("오른쪽 자리 편집")
     }
     .frame(width: 390, height: 700)
+}
+
+
+private struct SeatEditorCancelFlashKey: EnvironmentKey {
+    static let defaultValue = 0
+}
+
+private extension EnvironmentValues {
+    var seatEditorCancelFlash: Int {
+        get { self[SeatEditorCancelFlashKey.self] }
+        set { self[SeatEditorCancelFlashKey.self] = newValue }
+    }
+}
+
+struct SeatEditorCancelButton: View {
+    let action: () -> Void
+    @Environment(\.seatEditorCancelFlash) private var flash
+    @State private var flashing = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "xmark")
+                .frame(width: 44, height: 44)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(Color.red, lineWidth: 3)
+                        .opacity(flashing ? 1 : 0)
+                        .allowsHitTesting(false)
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("취소")
+        .task(id: flash) {
+            guard flash > 0 else { return }
+            flashing = true
+            do { try await Task.sleep(for: .milliseconds(160)) }
+            catch { return }
+            withAnimation(.easeOut(duration: 0.35)) { flashing = false }
+        }
+    }
+}
+
+struct SeatEditorMicrophoneButton: View {
+    let listening: Bool
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: listening ? "stop.fill" : "mic.fill")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .background(Color(red: 0.04, green: 0.43, blue: 0.23),
+                            in: RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(listening ? "음성 인식 종료" : label)
+    }
 }

@@ -8,6 +8,8 @@ import android.graphics.Color;
 import android.graphics.Rect;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.util.Log;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
@@ -38,6 +40,8 @@ import java.util.function.Consumer;
 final class PlayerPickerPopup {
     enum Mode { RECENT, SEARCH, VOICE }
     static final int MICROPHONE_REQUEST = 41;
+    private static final String SPEECH_LOG_TAG = "IsuRecordSpeech";
+    private static long nextVoiceAttempt;
 
     private final Activity activity;
     private final PlayerDirectory directory;
@@ -52,6 +56,11 @@ final class PlayerPickerPopup {
     private final TextView status;
     private final EditText search;
     private final ImageButton microphone;
+    private final SeatEditorWindow.CancelButton cancelButton;
+    private final android.graphics.drawable.ColorDrawable backdrop =
+            new android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK);
+    private final View.OnLayoutChangeListener backdropLayout = (view, l, t, r, b, ol, ot, or, ob) ->
+            backdrop.setBounds(0, 0, r - l, b - t);
     private final ImageButton action;
     private final TextView transcript;
     private boolean listening;
@@ -63,6 +72,8 @@ final class PlayerPickerPopup {
     private Map<String, String> dates = Collections.emptyMap();
     private List<List<String>> requestedGroups = Collections.emptyList();
     private SpeechRecognizer recognizer;
+    private long voiceAttempt;
+    private long voiceStartedAt;
     private Future<?> lookup;
     private Rect displayedBounds;
 
@@ -83,8 +94,9 @@ final class PlayerPickerPopup {
         content.setPadding(dp(12), dp(8), dp(12), dp(8));
         LinearLayout header = new LinearLayout(activity);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        microphone = headerButton();
-        header.addView(microphone, dp(44), dp(44));
+        cancelButton = new SeatEditorWindow.CancelButton(activity, this::dismiss);
+        header.addView(cancelButton, dp(44), dp(44));
+        microphone = SeatEditorWindow.microphoneButton(activity);
         status = new TextView(activity);
         status.setGravity(Gravity.CENTER);
         status.setPadding(dp(6), 0, 0, 0);
@@ -95,6 +107,7 @@ final class PlayerPickerPopup {
         header.addView(title, new LinearLayout.LayoutParams(0, dp(44), 1));
         action = headerButton();
         header.addView(action, dp(44), dp(44));
+        header.addView(microphone, dp(44), dp(44));
         content.addView(header);
         transcript = new TextView(activity);
         transcript.setGravity(Gravity.CENTER);
@@ -120,6 +133,9 @@ final class PlayerPickerPopup {
         window.setOutsideTouchable(true);
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         window.setOnDismissListener(() -> {
+            View decor = activity.getWindow().getDecorView();
+            decor.getOverlay().remove(backdrop);
+            decor.removeOnLayoutChangeListener(backdropLayout);
             anchor.getViewTreeObserver().removeOnGlobalLayoutListener(positionListener);
             stopVoice();
             if (lookup != null) lookup.cancel(true);
@@ -134,6 +150,11 @@ final class PlayerPickerPopup {
         displayedBounds = position;
         window.setWidth(position.width());
         window.setHeight(position.height());
+        View decor = activity.getWindow().getDecorView();
+        backdrop.setBounds(0, 0, decor.getWidth(), decor.getHeight());
+        backdrop.setAlpha(56);
+        decor.getOverlay().add(backdrop);
+        decor.addOnLayoutChangeListener(backdropLayout);
         window.showAtLocation(anchor, Gravity.TOP | Gravity.LEFT, position.left, position.top);
         anchor.getViewTreeObserver().addOnGlobalLayoutListener(positionListener);
         update();
@@ -174,11 +195,19 @@ final class PlayerPickerPopup {
         search.setText("");
         search.setVisibility(View.VISIBLE);
         window.setInputMethodMode(PopupWindow.INPUT_METHOD_NEEDED);
+        window.update();
         reposition();
         update();
         search.requestFocus();
-        search.post(() -> activity.getSystemService(InputMethodManager.class)
-                .showSoftInput(search, InputMethodManager.SHOW_IMPLICIT));
+        search.post(() -> {
+            if (!window.isShowing() || mode != Mode.SEARCH || !search.hasFocus()) return;
+            if (Build.VERSION.SDK_INT >= 30 && search.getWindowInsetsController() != null) {
+                search.getWindowInsetsController().show(android.view.WindowInsets.Type.ime());
+            } else {
+                activity.getSystemService(InputMethodManager.class)
+                        .showSoftInput(search, InputMethodManager.SHOW_IMPLICIT);
+            }
+        });
     }
 
     private void startVoice() {
@@ -190,6 +219,7 @@ final class PlayerPickerPopup {
         search.clearFocus();
         search.setVisibility(View.GONE);
         window.setInputMethodMode(PopupWindow.INPUT_METHOD_NOT_NEEDED);
+        window.update();
         reposition();
         update();
         if (Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(activity)) {
@@ -201,19 +231,23 @@ final class PlayerPickerPopup {
             activity.requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MICROPHONE_REQUEST);
             return;
         }
+        voiceAttempt = ++nextVoiceAttempt;
+        voiceStartedAt = SystemClock.elapsedRealtime();
+        logVoice("start locale=ko-KR");
         SpeechRecognizer active = SpeechRecognizer.createOnDeviceSpeechRecognizer(activity);
         recognizer = active;
         listening = true;
         update();
         active.setRecognitionListener(new RecognitionListener() {
-            @Override public void onReadyForSpeech(Bundle params) {}
-            @Override public void onBeginningOfSpeech() {}
+            @Override public void onReadyForSpeech(Bundle params) { if (recognizer == active) logVoice("ready"); }
+            @Override public void onBeginningOfSpeech() { if (recognizer == active) logVoice("speech_started"); }
             @Override public void onRmsChanged(float rmsdB) {}
             @Override public void onBufferReceived(byte[] buffer) {}
-            @Override public void onEndOfSpeech() {}
+            @Override public void onEndOfSpeech() { if (recognizer == active) logVoice("speech_ended"); }
             @Override public void onEvent(int eventType, Bundle params) {}
             @Override public void onError(int error) {
                 if (recognizer != active) return;
+                logVoice("error code=" + error);
                 stopVoice();
                 if (transcripts.isEmpty()) voiceMessage = "한국어 인식을 완료하지 못했어요";
                 update();
@@ -234,13 +268,17 @@ final class PlayerPickerPopup {
         try {
             active.startListening(intent);
         } catch (RuntimeException error) {
+            logVoice("start_failed type=" + error.getClass().getSimpleName());
             stopVoice();
             voiceMessage = "음성 인식을 시작할 수 없어요";
             update();
             return;
         }
         content.postDelayed(() -> {
-            if (recognizer == active && window.isShowing()) finishVoice();
+            if (recognizer == active && window.isShowing() && listening) {
+                logVoice("listening_timeout");
+                finishVoice();
+            }
         }, 8000);
     }
 
@@ -248,10 +286,12 @@ final class PlayerPickerPopup {
         SpeechRecognizer active = recognizer;
         if (active == null || !listening) return;
         listening = false;
+        logVoice("stop_requested");
         active.stopListening();
         update();
         content.postDelayed(() -> {
             if (recognizer != active) return;
+            logVoice("result_timeout");
             stopVoice();
             if (transcripts.isEmpty()) voiceMessage = "이름을 인식하지 못했어요";
             update();
@@ -261,6 +301,7 @@ final class PlayerPickerPopup {
     private void accept(Bundle result, boolean finished) {
         if (!window.isShowing() || mode != Mode.VOICE) return;
         List<String> values = result.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+        logVoice((finished ? "final" : "partial") + " result_count=" + (values == null ? 0 : values.size()));
         if (values != null && !values.isEmpty()) transcripts = values;
         if (finished) stopVoice();
         update();
@@ -269,24 +310,29 @@ final class PlayerPickerPopup {
     private void stopVoice() {
         listening = false;
         if (recognizer == null) return;
+        logVoice("session_closed");
         recognizer.destroy();
         recognizer = null;
+    }
+
+    private void logVoice(String event) {
+        Log.d(SPEECH_LOG_TAG, "attempt=" + voiceAttempt + " seat=" + seatPosition
+                + " elapsed_ms=" + (SystemClock.elapsedRealtime() - voiceStartedAt) + " " + event);
     }
 
     private void update() {
         if (!window.isShowing()) return;
         status.setText(mode == Mode.RECENT ? "최근 작사" : mode == Mode.SEARCH ? "작사 검색"
                 : listening ? "듣는 중…" : "음성 검색");
-        microphone.setImageResource(listening ? R.drawable.ic_voice_waveform : android.R.drawable.ic_btn_speak_now);
-        microphone.setContentDescription(listening ? "듣는 중" : "음성 인식 시작");
-        microphone.setEnabled(!listening);
-        microphone.setOnClickListener(view -> startVoice());
-        action.setImageResource(listening ? android.R.drawable.ic_menu_close_clear_cancel : android.R.drawable.ic_menu_search);
-        action.setContentDescription(listening ? "음성 인식 종료" : "이름 또는 초성으로 검색");
-        action.setOnClickListener(view -> {
+        microphone.setImageResource(listening ? R.drawable.ic_editor_stop : android.R.drawable.ic_btn_speak_now);
+        microphone.setContentDescription(listening ? "음성 인식 종료" : "음성 인식 시작");
+        microphone.setOnClickListener(view -> {
             if (listening) finishVoice();
-            else openSearch();
+            else startVoice();
         });
+        action.setImageResource(android.R.drawable.ic_menu_search);
+        action.setContentDescription("이름 또는 초성으로 검색");
+        action.setOnClickListener(view -> openSearch());
         String message = mode == Mode.VOICE
                 ? (voiceMessage != null ? voiceMessage : transcripts.isEmpty() ? "" : transcripts.get(0))
                 : "";
@@ -334,6 +380,7 @@ final class PlayerPickerPopup {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setMinHeight(dp(44));
             row.setOnClickListener(view -> {
+                if (mode == Mode.VOICE && voiceAttempt != 0) logVoice("candidate_selected");
                 window.dismiss();
                 onChoose.accept(name);
             });

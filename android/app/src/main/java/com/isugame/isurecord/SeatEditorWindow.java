@@ -2,6 +2,7 @@ package com.isugame.isurecord;
 
 import android.app.Dialog;
 import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -42,7 +43,8 @@ final class SeatEditorWindow {
         int marginX = dp(context, 8);
         int marginY = dp(context, 4);
         int width = Math.max(1, Math.min(dp(context, 388), visible.width() - 2 * marginX));
-        int height = Math.max(1, Math.min(dp(context, 478), visible.height() - 2 * marginY));
+        boolean portrait = context.getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT;
+        int height = Math.max(1, Math.min(dp(context, portrait ? 502 : 478), visible.height() - 2 * marginY));
         int[] origin = new int[2];
         board.getLocationOnScreen(origin);
         int left = origin[0] + (board.getWidth() - width) / 2;
@@ -147,6 +149,78 @@ final class SeatEditorWindow {
         bubble.setPadding(inset, inset, inset, inset);
         bubble.addView(content, new FrameLayout.LayoutParams(-1, -1));
         return bubble;
+    }
+
+    static final class CancelButton extends android.widget.ImageButton {
+        private final GradientDrawable outline = new GradientDrawable();
+        private android.animation.ValueAnimator flash;
+
+        CancelButton(Context context, Runnable cancel) {
+            super(context);
+            setImageResource(android.R.drawable.ic_menu_close_clear_cancel);
+            setColorFilter(Color.BLACK);
+            setBackgroundColor(Color.TRANSPARENT);
+            setContentDescription("취소");
+            setOnClickListener(view -> cancel.run());
+            outline.setColor(Color.TRANSPARENT);
+            outline.setCornerRadius(dp(context, 8));
+            outline.setStroke(dp(context, 3), 0xFFE22D2D);
+            outline.setAlpha(0);
+            setForeground(outline);
+        }
+
+        void flashOutline() {
+            if (flash != null) flash.cancel();
+            flash = android.animation.ValueAnimator.ofInt(255, 255, 0);
+            flash.setDuration(500);
+            flash.addUpdateListener(animation -> outline.setAlpha((int) animation.getAnimatedValue()));
+            flash.start();
+        }
+    }
+
+    static class EditorDialog extends Dialog {
+        private boolean edited;
+        private CancelButton cancelButton;
+
+        EditorDialog(Context context) { super(context); }
+
+        CancelButton createCancelButton() {
+            cancelButton = new CancelButton(getContext(), this::dismiss);
+            return cancelButton;
+        }
+
+        void setEdited(boolean edited) {
+            this.edited = edited;
+            setCanceledOnTouchOutside(!edited);
+            Window window = getWindow();
+            if (window != null) window.setDimAmount(edited ? 0.60f : 0.22f);
+        }
+
+        @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+            if (edited && getWindow() != null && cancelButton != null) {
+                View decor = getWindow().getDecorView();
+                int action = event.getActionMasked();
+                if (action == android.view.MotionEvent.ACTION_OUTSIDE
+                        || (action == android.view.MotionEvent.ACTION_DOWN
+                        && (event.getX() < 0 || event.getY() < 0
+                        || event.getX() >= decor.getWidth() || event.getY() >= decor.getHeight()))) {
+                    cancelButton.flashOutline();
+                    return true;
+                }
+            }
+            return super.dispatchTouchEvent(event);
+        }
+    }
+
+    static android.widget.ImageButton microphoneButton(Context context) {
+        android.widget.ImageButton button = new android.widget.ImageButton(context);
+        button.setColorFilter(Color.WHITE);
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(0xFF0A6E3B);
+        background.setCornerRadius(dp(context, 8));
+        button.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x33FFFFFF), background, null));
+        return button;
     }
 
     static TextView windBadge(Context context, String wind) {

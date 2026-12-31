@@ -1,3 +1,5 @@
+import Foundation
+
 struct GameDraft: Equatable {
     static let startingScore = 25_000
     static let requiredTotal = 100_000
@@ -39,6 +41,16 @@ struct GameDraft: Equatable {
     var players = Array(repeating: Player(), count: Wind.allCases.count)
     var deposit = 0
     private var eastPosition = 0
+
+    var duplicateNames: Set<String> {
+        var seen: Set<String> = []
+        var duplicates: Set<String> = []
+        for player in players {
+            let name = player.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !name.isEmpty && !seen.insert(name).inserted { duplicates.insert(name) }
+        }
+        return duplicates
+    }
 
     var hasOnlyStartingScores: Bool {
         players.allSatisfy { $0.score == Self.startingScore }

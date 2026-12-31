@@ -10,6 +10,7 @@ struct PlayerPickerPopover: View {
     let mode: PlayerPickerMode
     let client: MavelyClient?
     var wind: GameDraft.Wind? = nil
+    var onCancel: () -> Void = {}
     let onChoose: (String) -> Void
 
     @State private var modeOverride: PlayerPickerMode?
@@ -90,22 +91,7 @@ struct PlayerPickerPopover: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
-                if speech.listening {
-                    Image(systemName: "waveform")
-                        .foregroundStyle(.teal)
-                        .frame(width: 44, height: 44)
-                        .accessibilityHidden(true)
-                } else {
-                    Button {
-                        focused = false
-                        modeOverride = .voice
-                        voiceAttempt = UUID()
-                    } label: {
-                        Image(systemName: "mic")
-                            .frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("음성 인식 시작")
-                }
+                SeatEditorCancelButton(action: onCancel)
 
                 HStack(spacing: 5) {
                     if let wind { SeatWindBadge(wind: wind) }
@@ -116,20 +102,25 @@ struct PlayerPickerPopover: View {
                 .frame(maxWidth: .infinity)
 
                 Button {
+                    speech.stop()
+                    voiceAttempt = nil
+                    query = ""
+                    modeOverride = .search
+                    focused = true
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("이름 또는 초성으로 검색")
+                SeatEditorMicrophoneButton(listening: speech.listening, label: "음성 인식 시작") {
                     if speech.listening {
                         speech.finishSpeaking()
                     } else {
-                        speech.stop()
-                        voiceAttempt = nil
-                        query = ""
-                        modeOverride = .search
-                        focused = true
+                        focused = false
+                        modeOverride = .voice
+                        voiceAttempt = UUID()
                     }
-                } label: {
-                    Image(systemName: speech.listening ? "xmark" : "magnifyingglass")
-                        .frame(width: 44, height: 44)
                 }
-                .accessibilityLabel(speech.listening ? "음성 인식 종료" : "이름 또는 초성으로 검색")
             }
             .buttonStyle(.plain)
             if currentMode == .voice {

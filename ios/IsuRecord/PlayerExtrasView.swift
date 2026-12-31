@@ -7,8 +7,11 @@ struct PlayerExtrasView: View {
     @State var yakumans: [GameDraft.Extra]
     @State var stars = 0
     let client: MavelyClient?
+    var onCancel: () -> Void = {}
+    var onChangeEdits: (Bool) -> Void = { _ in }
     let onClose: ([GameDraft.Extra], [GameDraft.Extra], Int) -> Void
 
+    @State private var original: GameDraft.Player?
     @State private var query = ""
     @State private var speech = PlayerSpeechInput()
     @State private var voiceAttempt: UUID?
@@ -40,13 +43,20 @@ struct PlayerExtrasView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
+                SeatEditorCancelButton(action: onCancel)
                 SeatWindBadge(wind: wind)
                 Text(name).font(.headline).lineLimit(1)
                 Spacer()
-                Button("닫기") {
-                    onClose(gifts, yakumans, stars)
+                SeatEditorMicrophoneButton(listening: speech.listening, label: "음성으로 후원 검색") {
+                    if speech.listening {
+                        speech.finishSpeaking()
+                    } else {
+                        searching = false
+                        finishGiftSearch()
+                        query = ""
+                        voiceAttempt = UUID()
+                    }
                 }
-                .buttonStyle(.borderedProminent)
             }
             .padding()
 
@@ -64,8 +74,16 @@ struct PlayerExtrasView: View {
                 .padding(.bottom, 12)
             }
             .scrollDismissesKeyboard(.interactively)
+            Button("적용") { onClose(gifts, yakumans, stars) }
+                .buttonStyle(.borderedProminent)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(12)
         }
-        .onAppear { stars = max(0, stars) }
+        .onAppear {
+            stars = max(0, stars)
+            if original == nil { original = editedExtras }
+        }
+        .onChange(of: editedExtras) { _, value in onChangeEdits(value != original) }
         .onChange(of: searching) { _, active in
             if active, voiceAttempt != nil {
                 query = speech.transcript
@@ -82,6 +100,10 @@ struct PlayerExtrasView: View {
             async let yakumans: Void = loadYakumans()
             _ = await (gifts, yakumans)
         }
+    }
+
+    private var editedExtras: GameDraft.Player {
+        .init(gifts: gifts, yakumans: yakumans, stars: stars)
     }
 
     private var giftText: Binding<String> {
@@ -105,21 +127,6 @@ struct PlayerExtrasView: View {
             capsule {
                 HStack(spacing: 6) {
                     Text("후원").fixedSize()
-                    Button {
-                        if speech.listening {
-                            speech.finishSpeaking()
-                        } else {
-                            searching = false
-                            finishGiftSearch()
-                            query = ""
-                            voiceAttempt = UUID()
-                        }
-                    } label: {
-                        Image(systemName: speech.listening ? "stop.circle" : "mic")
-                            .frame(width: 32, height: 36)
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel(speech.listening ? "후원 음성 인식 종료" : "음성으로 후원 검색")
                     TextField(speech.listening ? "듣는 중…" : "이름 검색", text: giftText)
                         .focused($searching)
                     Button {

@@ -105,6 +105,7 @@ struct SeatBoardView: View {
                 .position(x: rightX, y: lowerY)
             }
 
+            let duplicateNames = draft.duplicateNames
             ForEach(frames.indices, id: \.self) { seat in
                 let lifted = drag?.source == seat
                 let destination = drag?.target == seat ? drag?.source ?? seat : seat
@@ -122,7 +123,8 @@ struct SeatBoardView: View {
                     onNameTouch: touchGesture(for: seat, frames: frames) { openPicker(.recent, for: seat) },
                     onName: { openPicker($0, for: seat) },
                     isLifted: lifted,
-                    isSwapCandidate: !lifted && drag?.target == seat
+                    isSwapCandidate: !lifted && drag?.target == seat,
+                    hasDuplicateName: duplicateNames.contains(player.name.trimmingCharacters(in: .whitespacesAndNewlines))
                 )
                 .frame(width: frame.width, height: frame.height)
                 .position(x: frame.midX + offset.width, y: frame.midY + offset.height)

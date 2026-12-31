@@ -4,6 +4,9 @@ struct ScoreEntryView: View {
     let name: String
     let wind: GameDraft.Wind
     let remainingScore: Int?
+    let onCancel: () -> Void
+    let onChangeEdits: (Bool) -> Void
+    let initialScore: Int
     let onApply: (Int) -> Void
 
     @Environment(\.verticalSizeClass) private var verticalSizeClass
@@ -14,11 +17,15 @@ struct ScoreEntryView: View {
     @State private var voiceStartEntry: ScoreEntry?
 
     init(name: String, wind: GameDraft.Wind, score: Int, remainingScore: Int?,
+         onCancel: @escaping () -> Void = {}, onChangeEdits: @escaping (Bool) -> Void = { _ in },
          onApply: @escaping (Int) -> Void) {
         self.name = name
         self.wind = wind
         self.remainingScore = remainingScore
         self.onApply = onApply
+        self.onCancel = onCancel
+        self.onChangeEdits = onChangeEdits
+        self.initialScore = score
         _entry = State(initialValue: ScoreEntry(score: score))
     }
 
@@ -28,19 +35,21 @@ struct ScoreEntryView: View {
         ScrollView {
             VStack(spacing: compactHeight ? 4 : 10) {
                 HStack(spacing: 6) {
+                    SeatEditorCancelButton(action: onCancel)
                     HStack(spacing: 4) {
                         SeatWindBadge(wind: wind)
                         Text(name).font(.headline).lineLimit(1).minimumScaleFactor(0.78)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Text("\(entry.score.formatted()) 점")
-                        .font(.headline.monospacedDigit())
-                        .lineLimit(1)
-                        .layoutPriority(1)
+                    .frame(maxWidth: .infinity)
                     microphoneButton
-                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .frame(minHeight: compactHeight ? 44 : 54)
+
+                Text("\(entry.score.formatted()) 점")
+                    .font(.title3.weight(.semibold).monospacedDigit())
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel("현재 점수 \(entry.score.formatted())점")
 
                 HStack(spacing: 6) {
                     Button(entry.negative ? "−" : "+") {
@@ -61,7 +70,7 @@ struct ScoreEntryView: View {
                 }
 
                 Grid(horizontalSpacing: 6, verticalSpacing: compactHeight ? 4 : 6) {
-                    ForEach([7, 4, 1], id: \.self) { start in
+                    ForEach([1, 4, 7], id: \.self) { start in
                         GridRow {
                             ForEach(start..<(start + 3), id: \.self) { digit in numberKey(digit) }
                         }
@@ -83,6 +92,7 @@ struct ScoreEntryView: View {
                         .buttonStyle(.borderedProminent)
                     }
                 }
+                .padding(.top, compactHeight ? 0 : 8)
                 if voiceAttempt != nil,
                    let message = voiceMessage ?? speech.message?.replacingOccurrences(of: "이름", with: "점수") {
                     Text(message).font(.footnote).foregroundStyle(.secondary)
@@ -116,11 +126,14 @@ struct ScoreEntryView: View {
             }
             voiceStartEntry = nil
         }
+        .onChange(of: entry.score != initialScore || (entry.score == 0 && entry.negative)) { _, changed in
+            onChangeEdits(changed)
+        }
         .onDisappear { stopVoice() }
     }
 
     private var microphoneButton: some View {
-        Button {
+        SeatEditorMicrophoneButton(listening: speech.listening, label: "음성으로 점수 입력") {
             if speech.listening {
                 speech.finishSpeaking()
             } else {
@@ -128,13 +141,7 @@ struct ScoreEntryView: View {
                 voiceStartEntry = entry
                 voiceAttempt = UUID()
             }
-        } label: {
-            Image(systemName: speech.listening ? "stop.circle" : "mic")
-                .frame(width: 22, height: compactHeight ? 30 : 35)
         }
-        .buttonStyle(.borderedProminent)
-        .tint(Color(red: 0.04, green: 0.43, blue: 0.23))
-        .accessibilityLabel(speech.listening ? "음성 입력 종료" : "음성으로 점수 입력")
     }
 
     private func stopVoice() {
@@ -163,7 +170,7 @@ struct ScoreEntryView: View {
         Text(title)
             .lineLimit(1)
             .minimumScaleFactor(0.75)
-            .frame(maxWidth: .infinity, minHeight: compactHeight ? 30 : 37)
+            .frame(maxWidth: .infinity, minHeight: compactHeight ? 30 : 44)
     }
 
     private func digitWheel(_ place: ScoreEntry.Place) -> some View {

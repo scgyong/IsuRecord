@@ -18,6 +18,9 @@ import android.view.WindowInsets;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.ViewConfiguration;
+import android.graphics.Rect;
 import android.view.ViewGroup;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -73,6 +76,10 @@ public class MainActivity extends Activity {
     private int deposit;
     private LinearLayout content;
     private LinearLayout board;
+    private int landscapeBoardHeight;
+    private final View[] seatCards = new View[4];
+    private int dragTarget = -1;
+
     private ScoreEntryDialog scoreEditor;
     private TextView totalLabel;
     private Button registerButton;
@@ -143,15 +150,28 @@ public class MainActivity extends Activity {
                 right = insets.getSystemWindowInsetRight();
                 bottom = insets.getSystemWindowInsetBottom();
             }
+            if (landscape()) {
+                android.view.DisplayCutout cutout = Build.VERSION.SDK_INT >= 28 ? insets.getDisplayCutout() : null;
+                int cutoutTop = cutout == null ? 0 : cutout.getSafeInsetTop();
+                // The top card sits between the status icons in landscape.
+                top = Math.max(cutoutTop, Math.min(top, bottom / 2));
+            }
             scroll.setPadding(left, top, right, bottom);
+            scroll.post(() -> updateLandscapeBoardHeight(scroll));
             return insets;
         });
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(16), dp(16), dp(16), dp(16));
+        int topPadding = dp(landscape() ? 4 : 16);
+        int bottomPadding = dp(landscape() ? 4 : 16);
+        content.setPadding(dp(16), topPadding, dp(16), bottomPadding);
         scroll.addView(content);
+        scroll.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) ->
+                updateLandscapeBoardHeight(scroll));
         board = new LinearLayout(this);
         board.setOrientation(LinearLayout.VERTICAL);
+        board.setClipChildren(false);
+        board.setClipToPadding(false);
         setContentView(root);
         Object retained = getLastNonConfigurationInstance();
         if (retained instanceof PendingRegistration) {
@@ -377,7 +397,10 @@ public class MainActivity extends Activity {
         board.removeAllViews();
         LinearLayout.LayoutParams boardParams = new LinearLayout.LayoutParams(
                 landscape ? 0 : -1, -2, landscape ? 2.3f : 1);
-        if (landscape) boardParams.rightMargin = dp(20);
+        if (landscape) {
+            boardParams.rightMargin = dp(20);
+            boardParams.gravity = Gravity.TOP;
+        }
         content.addView(board, boardParams);
         if (landscape) {
             addLandscapeBoard();
@@ -462,9 +485,23 @@ public class MainActivity extends Activity {
         board.addView(row, new LinearLayout.LayoutParams(-1, rowHeight, landscape() ? 0 : 1));
     }
 
+    private void updateLandscapeBoardHeight(ScrollView scroll) {
+        if (!landscape()) return;
+        int height = scroll.getHeight() - scroll.getPaddingTop() - scroll.getPaddingBottom()
+                - content.getPaddingTop() - content.getPaddingBottom();
+        if (height > 0 && height != landscapeBoardHeight) {
+            landscapeBoardHeight = height;
+            render();
+        }
+    }
+
     private void addLandscapeBoard() {
-        int cardHeight = 3 * dp(CARD_CONTROL_HEIGHT) + 2 * dp(CARD_VERTICAL_PADDING);
         int gap = dp(4);
+        int minimumCardHeight = 3 * dp(CARD_CONTROL_HEIGHT) + 2 * dp(CARD_VERTICAL_PADDING);
+        // Leave space for the camera and new-game buttons beneath the side cards.
+        int cardHeight = Math.max(minimumCardHeight,
+                Math.min((landscapeBoardHeight - gap) / 2,
+                        (landscapeBoardHeight - gap * 2 - dp(44)) * 2 / 3));
         int sideTop = (cardHeight + gap) / 2;
         int controlTop = sideTop + cardHeight + gap;
         int height = Math.max(2 * cardHeight + gap, controlTop + dp(44));
@@ -554,11 +591,184 @@ public class MainActivity extends Activity {
         deposit = 0;
     }
 
+    private void enableSeatDrag(View handle, View card, int seat) {
+        handle.setOnTouchListener(new View.OnTouchListener() {
+            private final int slop = ViewConfiguration.get(MainActivity.this).getScaledTouchSlop();
+            private final Rect[] cardBounds = new Rect[seatCards.length];
+            private final List<View> raised = new ArrayList<>();
+            private final List<Float> previousZ = new ArrayList<>();
+            private final Runnable lift = this::liftCard;
+            private float downX;
+            private float downY;
+            private boolean dragging;
+            private android.graphics.drawable.Drawable originalForeground;
+            private android.animation.ObjectAnimator liftWiggle;
+
+            private void liftCard() {
+                if (dragging || reloadRequest != null || pendingRegistration != null) return;
+                for (int i = 0; i < seatCards.length; i++) {
+                    View other = seatCards[i];
+                    cardBounds[i] = new Rect(0, 0, other.getWidth(), other.getHeight());
+                    board.offsetDescendantRectToMyCoords(other, cardBounds[i]);
+                }
+                for (View item = card; item != board && item.getParent() instanceof ViewGroup;
+                     item = (View) item.getParent()) {
+                    raised.add(item);
+                    previousZ.add(item.getTranslationZ());
+                    item.setTranslationZ(dp(8));
+                    ViewGroup parent = (ViewGroup) item.getParent();
+                    parent.setClipChildren(false);
+                    parent.setClipToPadding(false);
+                }
+                dragging = true;
+                originalForeground = card.getForeground();
+                card.setForeground(dragOutline(3));
+                if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                    liftWiggle = android.animation.ObjectAnimator.ofFloat(card, View.ROTATION, 0f, 5f, -5f, 0f);
+                    liftWiggle.setDuration(250);
+                    liftWiggle.start();
+                }
+            }
+
+            @Override public boolean onTouch(View view, MotionEvent event) {
+                float dx = event.getRawX() - downX;
+                float dy = event.getRawY() - downY;
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downX = event.getRawX();
+                        downY = event.getRawY();
+                        view.getParent().requestDisallowInterceptTouchEvent(true);
+                        view.setPressed(true);
+                        view.postDelayed(lift, ViewConfiguration.getLongPressTimeout());
+                        return true;
+                    case MotionEvent.ACTION_MOVE:
+                        if (Math.hypot(dx, dy) > slop) {
+                            view.removeCallbacks(lift);
+                            liftCard();
+                        }
+                        if (dragging) {
+                            card.setTranslationX(dx);
+                            card.setTranslationY(dy);
+                            previewDragSwap(seat, dragDestination(seat, cardBounds, dx, dy), cardBounds);
+                        }
+                        return true;
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        view.removeCallbacks(lift);
+                        view.setPressed(false);
+                        view.getParent().requestDisallowInterceptTouchEvent(false);
+                        boolean completed = event.getActionMasked() == MotionEvent.ACTION_UP;
+                        if (dragging) {
+                            int target = completed ? dragDestination(seat, cardBounds, dx, dy) : -1;
+                            highlightDragTarget(-1);
+                            for (View other : seatCards) {
+                                other.animate().cancel();
+                                other.setTranslationX(0);
+                                other.setTranslationY(0);
+                            }
+                            if (liftWiggle != null) liftWiggle.cancel();
+                            card.setRotation(0);
+                            card.setForeground(originalForeground);
+                            card.setTranslationX(0);
+                            card.setTranslationY(0);
+                            for (int i = 0; i < raised.size(); i++) raised.get(i).setTranslationZ(previousZ.get(i));
+                            raised.clear();
+                            previousZ.clear();
+                            dragging = false;
+                            if (target >= 0) swapSeatPlayers(seat, target);
+                        } else if (completed && Math.hypot(dx, dy) <= slop) {
+                            view.performClick();
+                        }
+                        return true;
+                    default:
+                        return true;
+                }
+            }
+        });
+    }
+
+    private int dragDestination(int source, Rect[] bounds, float dx, float dy) {
+        Rect dragged = new Rect(bounds[source]);
+        dragged.offset(Math.round(dx), Math.round(dy));
+        int target = source;
+        int largestOverlap = 0;
+        for (int seat = 0; seat < bounds.length; seat++) {
+            Rect overlap = new Rect(bounds[seat]);
+            if (overlap.intersect(dragged)) {
+                int area = overlap.width() * overlap.height();
+                if (area > largestOverlap || (area == largestOverlap && seat == source)) {
+                    target = seat;
+                    largestOverlap = area;
+                }
+            }
+        }
+        return target == source ? -1 : target;
+    }
+
+    private void swapSeatPlayers(int source, int target) {
+        String name = names[source];
+        names[source] = names[target];
+        names[target] = name;
+        int starsAtSource = stars[source];
+        stars[source] = stars[target];
+        stars[target] = starsAtSource;
+        java.util.Collections.swap(giftsBySeat, source, target);
+        java.util.Collections.swap(yakumansBySeat, source, target);
+        render();
+    }
+
+    private void previewDragSwap(int source, int target, Rect[] bounds) {
+        if (dragTarget == target) return;
+        int previous = dragTarget;
+        highlightDragTarget(target);
+        if (previous >= 0) animateSeatPreview(seatCards[previous], 0, 0);
+        if (target >= 0) {
+            animateSeatPreview(seatCards[target],
+                    bounds[source].left - bounds[target].left,
+                    bounds[source].top - bounds[target].top);
+        }
+    }
+
+    private void animateSeatPreview(View card, float x, float y) {
+        card.animate().cancel();
+        card.animate().translationX(x).translationY(y).setDuration(160).start();
+    }
+
+    private void highlightDragTarget(int target) {
+        if (dragTarget == target) return;
+        if (dragTarget >= 0) seatCards[dragTarget].setForeground(null);
+        dragTarget = target;
+        if (target >= 0) seatCards[target].setForeground(dragOutline(2));
+    }
+
+    private GradientDrawable dragOutline(int width) {
+        GradientDrawable outline = background(Color.TRANSPARENT, TEAL, 12);
+        outline.setStroke(dp(width), TEAL);
+        return outline;
+    }
+
     private LinearLayout card(int position) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
+        seatCards[position] = card;
+        card.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View view) {
+                for (View current = view; current != board && current.getParent() instanceof ViewGroup;
+                     current = (View) current.getParent()) {
+                    ViewGroup parent = (ViewGroup) current.getParent();
+                    parent.setClipChildren(false);
+                    parent.setClipToPadding(false);
+                }
+            }
+
+            @Override public void onViewDetachedFromWindow(View view) {}
+        });
         card.setPadding(dp(8), dp(CARD_VERTICAL_PADDING), dp(8), dp(CARD_VERTICAL_PADDING));
-        card.setBackground(background(0xBFFFFFFF, 0xFFB8B8B8, 12));
+        boolean duplicateName = hasDuplicateName(position);
+        GradientDrawable cardBackground = background(duplicateName ? 0xBFFFD6D6 : 0xBFFFFFFF,
+                duplicateName ? 0xFFCF3333 : 0xFFB8B8B8, 12);
+        if (duplicateName) cardBackground.setStroke(dp(3), 0xFFCF3333);
+        card.setBackground(cardBackground);
 
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
@@ -593,6 +803,7 @@ public class MainActivity extends Activity {
         name.setTextColor(TEAL);
         name.setGravity(Gravity.CENTER);
         name.setSingleLine();
+        if (duplicateName) name.setContentDescription(names[position] + ", 중복 작사");
         name.setOnClickListener(view -> showPicker(position, PlayerPickerPopup.Mode.RECENT));
         nameRow.addView(name, new LinearLayout.LayoutParams(0, -1, 1));
 
@@ -630,6 +841,8 @@ public class MainActivity extends Activity {
         });
         card.addView(extras, -1, dp(CARD_CONTROL_HEIGHT));
         card.setOnClickListener(view -> showPicker(position, PlayerPickerPopup.Mode.RECENT));
+        enableSeatDrag(card, card, position);
+        enableSeatDrag(name, card, position);
         score.setOnClickListener(view -> openScoreEditor(position));
         return card;
     }
@@ -726,7 +939,19 @@ public class MainActivity extends Activity {
         return sum;
     }
 
+    private boolean hasDuplicateName(int seat) {
+        String name = names[seat].trim();
+        if (name.isEmpty()) return false;
+        for (int other = 0; other < names.length; other++) {
+            if (other != seat && name.equals(names[other].trim())) return true;
+        }
+        return false;
+    }
+
     private boolean canRegister() {
+        for (int seat = 0; seat < names.length; seat++) {
+            if (hasDuplicateName(seat)) return false;
+        }
         return pendingRegistration == null && scoreEditor == null && reloadRequest == null
                 && (!liveRegistration || PlayerDirectory.NETWORK_ENABLED) && Integer.valueOf(REQUIRED_TOTAL).equals(total())
                 && !Arrays.stream(scores).allMatch(Integer.valueOf(STARTING_SCORE)::equals)

@@ -68,7 +68,12 @@
 <text x="808" y="28" font-size="15">점수 입력 팝업</text>
 <path d="M799 59 L808 46 L817 59" fill="white" stroke="#81988e"/>
 <rect x="698" y="59" width="220" height="280" rx="8" fill="white" stroke="#81988e"/>
-<text x="808" y="86" font-size="13">西  작사   25,000점   ♩</text>
+<text x="808" y="86" font-size="13">西  작사</text>
+<text x="808" y="106" font-size="13">25,000점</text>
+<text x="719" y="86" font-size="16">×</text>
+<rect x="880" y="68" width="28" height="27" rx="6" fill="#0A6E3B"/>
+<text x="894" y="86" fill="white" font-size="14">♩</text>
+<g transform="translate(0 12)">
 <rect x="708" y="104" width="38" height="39" rx="8" fill="white" stroke="#81988e"/>
 <text x="727.0" y="128.5" font-size="13">+</text>
 <rect x="748" y="104" width="38" height="39" rx="8" fill="white" stroke="#81988e"/>
@@ -79,12 +84,13 @@
 <text x="847.0" y="128.5" font-size="13">0</text>
 <rect x="868" y="104" width="38" height="39" rx="8" fill="white" stroke="#81988e"/>
 <text x="887.0" y="128.5" font-size="13">00</text>
+</g>
 <rect x="710" y="157" width="62" height="35" rx="8" fill="#f5f7f6" stroke="#81988e"/>
-<text x="741.0" y="179.5" font-size="13">7</text>
+<text x="741.0" y="179.5" font-size="13">1</text>
 <rect x="777" y="157" width="62" height="35" rx="8" fill="#f5f7f6" stroke="#81988e"/>
-<text x="808.0" y="179.5" font-size="13">8</text>
+<text x="808.0" y="179.5" font-size="13">2</text>
 <rect x="844" y="157" width="62" height="35" rx="8" fill="#f5f7f6" stroke="#81988e"/>
-<text x="875.0" y="179.5" font-size="13">9</text>
+<text x="875.0" y="179.5" font-size="13">3</text>
 <rect x="710" y="199" width="62" height="35" rx="8" fill="#f5f7f6" stroke="#81988e"/>
 <text x="741.0" y="221.5" font-size="13">4</text>
 <rect x="777" y="199" width="62" height="35" rx="8" fill="#f5f7f6" stroke="#81988e"/>
@@ -92,11 +98,11 @@
 <rect x="844" y="199" width="62" height="35" rx="8" fill="#f5f7f6" stroke="#81988e"/>
 <text x="875.0" y="221.5" font-size="13">6</text>
 <rect x="710" y="241" width="62" height="35" rx="8" fill="#f5f7f6" stroke="#81988e"/>
-<text x="741.0" y="263.5" font-size="13">1</text>
+<text x="741.0" y="263.5" font-size="13">7</text>
 <rect x="777" y="241" width="62" height="35" rx="8" fill="#f5f7f6" stroke="#81988e"/>
-<text x="808.0" y="263.5" font-size="13">2</text>
+<text x="808.0" y="263.5" font-size="13">8</text>
 <rect x="844" y="241" width="62" height="35" rx="8" fill="#f5f7f6" stroke="#81988e"/>
-<text x="875.0" y="263.5" font-size="13">3</text>
+<text x="875.0" y="263.5" font-size="13">9</text>
 <rect x="710" y="283" width="62" height="35" rx="8" fill="#f5f7f6" stroke="#81988e"/>
 <text x="741.0" y="305.5" font-size="13">0</text>
 <rect x="777" y="283" width="62" height="35" rx="8" fill="#dcece5" stroke="#81988e"/>

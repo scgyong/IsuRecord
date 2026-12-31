@@ -5,7 +5,6 @@ import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.app.Activity;
-import android.app.Dialog;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
@@ -37,7 +36,7 @@ import java.text.NumberFormat;
 import java.util.ArrayList;
 import java.util.function.IntConsumer;
 
-final class ScoreEntryDialog extends Dialog {
+final class ScoreEntryDialog extends SeatEditorWindow.EditorDialog {
     static final int MICROPHONE_REQUEST = 110;
     private static final String[] PLACE_NAMES = {"만 자리", "천 자리", "백 자리"};
 
@@ -49,6 +48,7 @@ final class ScoreEntryDialog extends Dialog {
     private final Integer remaining;
     private final IntConsumer onApply;
     private final ScoreEntry entry;
+    private final int initialScore;
     private final NumberFormat format = NumberFormat.getIntegerInstance();
     private final DigitColumn[] wheels = new DigitColumn[3];
     private Button sign;
@@ -72,6 +72,7 @@ final class ScoreEntryDialog extends Dialog {
         this.remaining = remaining;
         this.onApply = onApply;
         entry = new ScoreEntry(score);
+        initialScore = entry.score();
     }
 
     @Override protected void onCreate(Bundle state) {
@@ -86,37 +87,32 @@ final class ScoreEntryDialog extends Dialog {
         scroll.addView(layout);
 
         LinearLayout header = row();
+        header.addView(createCancelButton(), dp(44), dp(44));
         TextView title = label(name, 18);
         title.setTypeface(null, Typeface.BOLD);
         title.setSingleLine();
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout player = row();
         player.addView(SeatEditorWindow.windBadge(activity, wind));
-        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0, -2, 1);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-2, -2);
         titleParams.leftMargin = dp(4);
         player.addView(title, titleParams);
+        player.setGravity(Gravity.CENTER);
         header.addView(player, new LinearLayout.LayoutParams(0, -2, 1));
-        currentScore = label("", 18);
-        currentScore.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-        currentScore.setPadding(dp(4), 0, dp(4), 0);
-        currentScore.setSingleLine();
-        header.addView(currentScore, -2, -2);
-        LinearLayout headerActions = row();
-        headerActions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        header.addView(headerActions, new LinearLayout.LayoutParams(0, -2, 1));
         header.setMinimumHeight(dp(landscape ? 44 : 54));
-        microphone = new ImageButton(activity);
-        microphone.setColorFilter(Color.WHITE);
-        GradientDrawable micBackground = new GradientDrawable();
-        micBackground.setColor(0xFF0A6E3B);
-        micBackground.setCornerRadius(dp(8));
-        microphone.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), micBackground, null));
+        microphone = SeatEditorWindow.microphoneButton(activity);
         microphone.setOnClickListener(view -> {
             if (recognizer != null) finishVoice();
             else requestVoice();
         });
-        headerActions.addView(microphone, dp(44), dp(44));
+        header.addView(microphone, dp(44), dp(44));
         layout.addView(header);
+
+        currentScore = label("", 20);
+        currentScore.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        currentScore.setGravity(Gravity.CENTER);
+        currentScore.setSingleLine();
+        layout.addView(currentScore, -1, dp(landscape ? 27 : 38));
 
         LinearLayout digits = row();
         sign = button("+", () -> {
@@ -133,9 +129,11 @@ final class ScoreEntryDialog extends Dialog {
             digits.addView(wheels[i], params);
         }
         digits.addView(label("00", 14), dp(24), -2);
-        layout.addView(digits);
+        LinearLayout.LayoutParams digitsParams = new LinearLayout.LayoutParams(-1, -2);
+        digitsParams.bottomMargin = dp(landscape ? 0 : 14);
+        layout.addView(digits, digitsParams);
 
-        for (int start = 7; start >= 1; start -= 3) {
+        for (int start = 1; start <= 7; start += 3) {
             LinearLayout keys = row();
             for (int digit = start; digit < start + 3; digit++) addKey(keys, numberKey(digit));
             addKeyRow(layout, keys, landscape);
@@ -154,8 +152,8 @@ final class ScoreEntryDialog extends Dialog {
         voiceStatus = label("", 14);
         voiceStatus.setVisibility(View.GONE);
         layout.addView(voiceStatus);
-        render();
         SeatEditorWindow.configure(this, anchor, scroll, seat);
+        render();
     }
 
     private Button numberKey(int digit) {
@@ -173,7 +171,7 @@ final class ScoreEntryDialog extends Dialog {
     }
 
     private void addKeyRow(LinearLayout layout, LinearLayout keys, boolean landscape) {
-        layout.addView(keys, new LinearLayout.LayoutParams(-1, dp(landscape ? 36 : 43), landscape ? 1 : 0));
+        layout.addView(keys, new LinearLayout.LayoutParams(-1, dp(landscape ? 36 : 51), landscape ? 1 : 0));
     }
 
     private void addKey(LinearLayout row, Button key) {
@@ -188,11 +186,12 @@ final class ScoreEntryDialog extends Dialog {
     }
 
     private void render() {
+        setEdited(entry.score() != initialScore || (entry.score() == 0 && entry.negative));
         currentScore.setText(format.format(entry.score()) + " 점");
         sign.setText(entry.negative ? "−" : "+");
         sign.setContentDescription(entry.negative ? "음수, 탭하여 부호 변경" : "양수, 탭하여 부호 변경");
         for (DigitColumn wheel : wheels) wheel.render();
-        microphone.setImageResource(recognizer == null ? android.R.drawable.ic_btn_speak_now : R.drawable.ic_voice_waveform);
+        microphone.setImageResource(recognizer == null ? android.R.drawable.ic_btn_speak_now : R.drawable.ic_editor_stop);
         microphone.setContentDescription(recognizer == null ? "음성으로 점수 입력" : "음성 입력 종료");
     }
 

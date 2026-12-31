@@ -14,7 +14,6 @@ import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.ImageButton;
-import android.app.Dialog;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -34,7 +33,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 
-final class PlayerExtrasDialog extends Dialog {
+final class PlayerExtrasDialog extends SeatEditorWindow.EditorDialog {
     static final class Item {
         final int id;
         final String name;
@@ -68,6 +67,9 @@ final class PlayerExtrasDialog extends Dialog {
     private final List<Item> gifts;
     private final List<Item> yakumans;
     private final OnClose onClose;
+    private final int initialStars;
+    private final List<Item> initialGifts;
+    private final List<Item> initialYakumans;
     private LinearLayout added;
     private EditText query;
     private boolean updatingQuery;
@@ -89,6 +91,9 @@ final class PlayerExtrasDialog extends Dialog {
         this.gifts = new ArrayList<>(gifts);
         this.yakumans = new ArrayList<>(yakumans);
         this.onClose = onClose;
+        initialStars = this.stars;
+        initialGifts = new ArrayList<>(gifts);
+        initialYakumans = new ArrayList<>(yakumans);
     }
 
     @Override
@@ -98,6 +103,7 @@ final class PlayerExtrasDialog extends Dialog {
         layout.setPadding(dp(16), dp(8), dp(16), dp(8));
         layout.setFocusableInTouchMode(true);
         LinearLayout header = row();
+        header.addView(createCancelButton(), dp(44), dp(44));
         TextView player = label(name);
         player.setTypeface(null, android.graphics.Typeface.BOLD);
         player.setSingleLine();
@@ -106,18 +112,27 @@ final class PlayerExtrasDialog extends Dialog {
         LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(0, -2, 1);
         nameParams.leftMargin = dp(6);
         header.addView(player, nameParams);
-        Button close = button("닫기");
-        close.setOnClickListener(view -> {
-            onClose.save(gifts, yakumans, stars);
-            dismiss();
+        microphone = SeatEditorWindow.microphoneButton(activity);
+        microphone.setOnClickListener(view -> {
+            if (listening) finishVoice();
+            else beginVoice();
         });
-        header.addView(close);
+        header.addView(microphone, dp(44), dp(44));
         layout.addView(header);
 
         ScrollView scroll = new ScrollView(activity);
         LinearLayout body = column();
         scroll.addView(body);
         layout.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout footer = row();
+        footer.setGravity(Gravity.END);
+        Button apply = button("적용");
+        apply.setOnClickListener(view -> {
+            onClose.save(gifts, yakumans, stars);
+            dismiss();
+        });
+        footer.addView(apply, -2, dp(44));
+        layout.addView(footer, -1, -2);
         LinearLayout starRow = row();
         TextView starCount = label("별 " + stars);
         starRow.addView(starCount, new LinearLayout.LayoutParams(0, -2, 1));
@@ -126,6 +141,7 @@ final class PlayerExtrasDialog extends Dialog {
         minus.setContentDescription("별 1개 빼기");
         plus.setContentDescription("별 1개 더하기");
         Runnable updateStars = () -> {
+            updateOutsideDismiss();
             starCount.setText("별 " + stars);
             minus.setEnabled(stars > 0);
             plus.setEnabled(stars < Integer.MAX_VALUE);
@@ -151,14 +167,6 @@ final class PlayerExtrasDialog extends Dialog {
         query.setSingleLine(true);
         query.setBackgroundColor(Color.TRANSPARENT);
         query.setPadding(dp(4), 0, dp(4), 0);
-        microphone = new ImageButton(activity);
-        microphone.setBackgroundColor(Color.TRANSPARENT);
-        microphone.setColorFilter(0xFF146653);
-        microphone.setOnClickListener(view -> {
-            if (listening) finishVoice();
-            else beginVoice();
-        });
-        search.addView(microphone, dp(42), dp(42));
         search.addView(query, new LinearLayout.LayoutParams(0, dp(44), 1));
         Button reload = compactButton("↻");
         reload.setContentDescription("후원 목록 새로고침");
@@ -424,7 +432,7 @@ final class PlayerExtrasDialog extends Dialog {
                     : !query.getText().toString().trim().isEmpty());
             suggestions.removeAllViews();
             if (gift) {
-                microphone.setImageResource(listening ? R.drawable.ic_voice_waveform : android.R.drawable.ic_btn_speak_now);
+                microphone.setImageResource(listening ? R.drawable.ic_editor_stop : android.R.drawable.ic_btn_speak_now);
                 microphone.setContentDescription(listening ? "후원 음성 인식 종료" : "음성으로 후원 검색");
                 query.setHint(listening ? "듣는 중…" : "이름 검색");
                 String voiceText = voiceMode && selected == null ? voiceMessage : "";
@@ -470,7 +478,13 @@ final class PlayerExtrasDialog extends Dialog {
         }
     }
 
+    private void updateOutsideDismiss() {
+        setEdited(stars != initialStars || !gifts.equals(initialGifts)
+                || !yakumans.equals(initialYakumans));
+    }
+
     private void renderAdded() {
+        updateOutsideDismiss();
         added.removeAllViews();
         showAdded(gifts, "");
         showAdded(yakumans, "역만 - ");

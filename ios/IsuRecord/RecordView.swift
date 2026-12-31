@@ -13,6 +13,7 @@ struct RecordView: View {
     @State private var reloadGames: [MavelyClient.RecentGame] = []
     @State private var reloadedGameID: Int?
     @State private var editor: SeatEditor?
+    @State private var editorHasChanges = false
     @State private var nameChange: NameChange?
 
     private struct SeatEditor: Equatable {
@@ -78,6 +79,7 @@ struct RecordView: View {
                 }
                 .ignoresSafeArea()
             }
+            .onChange(of: editor) { _, _ in editorHasChanges = false }
             .onChange(of: draft) { _, current in
                 if current != draftBaseline { reloadedGameID = nil }
             }
@@ -301,12 +303,13 @@ struct RecordView: View {
             SeatEditorBubble(
                 seat: seat, availableSize: size, boardCenter: boardCenter,
                 bottomExtension: landscapeScore ? bottomInset : 0,
+                allowsOutsideDismiss: !editorHasChanges,
                 onDismiss: { self.editor = nil }
             ) {
                 switch editor.kind {
                 case .name(let mode):
                     ScrollView {
-                        PlayerPickerPopover(mode: mode, client: client, wind: wind) { name in
+                        PlayerPickerPopover(mode: mode, client: client, wind: wind, onCancel: { self.editor = nil }) { name in
                             self.editor = nil
                             if !player.name.isEmpty && name != player.name
                                 && (!player.gifts.isEmpty || !player.yakumans.isEmpty || player.stars != 0) {
@@ -319,13 +322,15 @@ struct RecordView: View {
                     .scrollBounceBehavior(.basedOnSize)
                 case .score:
                     ScoreEntryView(name: name, wind: wind, score: player.score ?? GameDraft.startingScore,
-                                   remainingScore: draft.remainingScore(for: seat)) { score in
+                                   remainingScore: draft.remainingScore(for: seat),
+                                   onCancel: { self.editor = nil }, onChangeEdits: { editorHasChanges = $0 }) { score in
                         draft.players[seat].score = score
                         self.editor = nil
                     }
                 case .extras:
                     PlayerExtrasView(name: name, wind: wind, gifts: player.gifts, yakumans: player.yakumans,
-                                     stars: player.stars, client: client) { gifts, yakumans, stars in
+                                     stars: player.stars, client: client, onCancel: { self.editor = nil },
+                                     onChangeEdits: { editorHasChanges = $0 }) { gifts, yakumans, stars in
                         draft.players[seat].gifts = gifts
                         draft.players[seat].yakumans = yakumans
                         draft.players[seat].stars = stars
@@ -366,7 +371,7 @@ struct RecordView: View {
     private var canRegister: Bool {
         client != nil && !isRegistering && editor == nil && reloadID == nil && draft != lastRegisteredDraft
             && (!liveRegistration || MavelyClient.networkEnabled)
-            && !draft.hasOnlyStartingScores && draft.total == GameDraft.requiredTotal
+            && draft.duplicateNames.isEmpty && !draft.hasOnlyStartingScores && draft.total == GameDraft.requiredTotal
     }
 
     @MainActor
