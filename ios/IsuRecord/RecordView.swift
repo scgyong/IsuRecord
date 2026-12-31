@@ -14,6 +14,14 @@ struct RecordView: View {
     @State private var reloadedGameID: Int?
     @State private var editor: SeatEditor?
     @State private var editorHasChanges = false
+    @State private var editorClosing = false
+    @State private var enteredNames: Set<Int> = []
+    @State private var enteredScores: Set<Int> = []
+    @State private var remainderSeat: Int?
+    @State private var adjustedSeat: Int?
+    @State private var adjustmentFlash: UUID?
+    @State private var editorCloseAction: (() -> Void)?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var nameChange: NameChange?
 
     private struct SeatEditor: Equatable {
@@ -25,15 +33,10 @@ struct RecordView: View {
     private struct NameChange {
         let seat: Int
         let name: String
+        let mode: PlayerPickerMode
     }
 
-    private struct BoardCenterKey: PreferenceKey {
-        static var defaultValue: Anchor<CGPoint>? { nil }
 
-        static func reduce(value: inout Anchor<CGPoint>?, nextValue: () -> Anchor<CGPoint>?) {
-            value = nextValue() ?? value
-        }
-    }
 
     @AppStorage("mavely.liveRegistration") private var liveRegistration = false
     @State private var settingsOpen = false
@@ -62,9 +65,12 @@ struct RecordView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityHidden(editor != nil)
                 .allowsHitTesting(!isRegistering && editor == nil)
-                .overlayPreferenceValue(BoardCenterKey.self) { anchor in
-                    if let anchor {
-                        editorOverlay(in: geometry, boardCenter: geometry[anchor])
+                .overlayPreferenceValue(SeatCardBoundsKey.self) { cards in
+                    if let editor, let anchor = cards[editor.seat] {
+                        let source = geometry[anchor]
+                        let board = cards[-1].map { geometry[$0] } ?? source
+                        editorOverlay(in: geometry, boardCenter: CGPoint(x: board.midX, y: board.midY),
+                                      source: source)
                     }
                 }
             }
@@ -104,6 +110,10 @@ struct RecordView: View {
             .sheet(isPresented: $settingsOpen) {
                 NavigationStack {
                     Form {
+                        Section {
+                            LabeledContent("버전", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—")
+                            LabeledContent("빌드 날짜", value: buildDate)
+                        }
                         Picker("등록 모드", selection: $pendingLiveRegistration) {
                             Text("가상등록").tag(false)
                             Text("실제등록").tag(true)
@@ -154,6 +164,7 @@ struct RecordView: View {
                     player.yakumans = []
                     player.stars = 0
                     draft.players[change.seat] = player
+                    advanceEditor(after: change.seat, kind: .name(change.mode))
                 }
             } message: { _ in
                 Text("이 작사에게 추가한 별·후원·역만을 현재 초안에서 지웁니다.")
@@ -205,6 +216,8 @@ struct RecordView: View {
             draft: $draft,
             availableHeight: availableHeight,
             compact: compact,
+            adjustedSeat: adjustedSeat,
+            adjustmentFlash: adjustmentFlash,
             registrationControls: .init(openMavely: { mavelyOpen = true }, settingsEnabled: editor == nil && !isRegistering) {
                 pendingLiveRegistration = liveRegistration
                 settingsOpen = true
@@ -222,7 +235,9 @@ struct RecordView: View {
             onExtras: { editor = SeatEditor(seat: $0, kind: .extras) },
             onScore: { editor = SeatEditor(seat: $0, kind: .score) }
         )
-        .anchorPreference(key: BoardCenterKey.self, value: .center) { $0 }
+        .transformAnchorPreference(key: SeatCardBoundsKey.self, value: .bounds) { anchors, board in
+            anchors[-1] = board
+        }
     }
 
     private func requestNewGame(reload: Bool) {
@@ -243,6 +258,7 @@ struct RecordView: View {
             reloadGames = []
             lastRegisteredDraft = nil
             draft.startNewGame()
+            resetEntryProgress()
             draftBaseline = draft
         }
     }
@@ -273,6 +289,7 @@ struct RecordView: View {
                 namesByWind[wind] = name.trimmingCharacters(in: .whitespacesAndNewlines)
             }
             if let game, draft.startNewGame(with: namesByWind) {
+                resetEntryProgress()
                 draftBaseline = draft
                 reloadGames = games
                 reloadedGameID = game.id
@@ -290,8 +307,54 @@ struct RecordView: View {
         }
     }
 
+    private func resetEntryProgress() {
+        enteredNames.removeAll()
+        enteredScores.removeAll()
+        remainderSeat = nil
+        adjustmentFlash = nil
+    }
+
+    private func advanceEditor(after seat: Int, kind: SeatEditor.Kind) {
+        let completed: Set<Int>
+        switch kind {
+        case .name:
+            enteredNames.insert(seat)
+            completed = enteredNames
+        case .score:
+            enteredScores.insert(seat)
+            completed = enteredScores
+        case .extras:
+            return
+        }
+
+        let count = draft.players.count
+        guard let next = (1..<count).lazy.map({ (seat + $0) % count })
+            .first(where: { !completed.contains($0) }) else { return }
+        editorHasChanges = false
+        editor = SeatEditor(seat: next, kind: kind)
+    }
+
+    private func closeEditor(then action: @escaping () -> Void = {}) {
+        guard editor != nil, !editorClosing else { return }
+        if reduceMotion {
+            editor = nil
+            action()
+            return
+        }
+        editorCloseAction = action
+        editorClosing = true
+    }
+
+    private func finishEditorClose() {
+        let action = editorCloseAction
+        editor = nil
+        editorClosing = false
+        editorCloseAction = nil
+        action?()
+    }
+
     @ViewBuilder
-    private func editorOverlay(in geometry: GeometryProxy, boardCenter: CGPoint) -> some View {
+    private func editorOverlay(in geometry: GeometryProxy, boardCenter: CGPoint, source: CGRect) -> some View {
         if let editor {
             let size = geometry.size
             let landscapeScore = editor.kind == .score && size.width > size.height
@@ -304,18 +367,21 @@ struct RecordView: View {
                 seat: seat, availableSize: size, boardCenter: boardCenter,
                 bottomExtension: landscapeScore ? bottomInset : 0,
                 allowsOutsideDismiss: !editorHasChanges,
-                onDismiss: { self.editor = nil }
+                source: source, closing: editorClosing,
+                onDismiss: { closeEditor() }, onClosed: finishEditorClose
             ) {
                 switch editor.kind {
                 case .name(let mode):
                     ScrollView {
-                        PlayerPickerPopover(mode: mode, client: client, wind: wind, onCancel: { self.editor = nil }) { name in
-                            self.editor = nil
-                            if !player.name.isEmpty && name != player.name
-                                && (!player.gifts.isEmpty || !player.yakumans.isEmpty || player.stars != 0) {
-                                nameChange = NameChange(seat: seat, name: name)
-                            } else {
-                                draft.players[seat].name = name
+                        PlayerPickerPopover(mode: mode, client: client, wind: wind, onCancel: { closeEditor() }) { name in
+                            closeEditor {
+                                if !player.name.isEmpty && name != player.name
+                                    && (!player.gifts.isEmpty || !player.yakumans.isEmpty || player.stars != 0) {
+                                    nameChange = NameChange(seat: seat, name: name, mode: mode)
+                                } else {
+                                    draft.players[seat].name = name
+                                    advanceEditor(after: seat, kind: .name(mode))
+                                }
                             }
                         }
                     }
@@ -323,22 +389,43 @@ struct RecordView: View {
                 case .score:
                     ScoreEntryView(name: name, wind: wind, score: player.score ?? GameDraft.startingScore,
                                    remainingScore: draft.remainingScore(for: seat),
-                                   onCancel: { self.editor = nil }, onChangeEdits: { editorHasChanges = $0 }) { score in
-                        draft.players[seat].score = score
-                        self.editor = nil
+                                   onCancel: { closeEditor() }, onChangeEdits: { editorHasChanges = $0 }) { score, usedRemainder in
+                        closeEditor {
+                            draft.players[seat].score = score
+                            if usedRemainder { remainderSeat = seat }
+                            advanceEditor(after: seat, kind: .score)
+                        }
                     }
                 case .extras:
                     PlayerExtrasView(name: name, wind: wind, gifts: player.gifts, yakumans: player.yakumans,
-                                     stars: player.stars, client: client, onCancel: { self.editor = nil },
+                                     stars: player.stars, client: client, onCancel: { closeEditor() },
                                      onChangeEdits: { editorHasChanges = $0 }) { gifts, yakumans, stars in
-                        draft.players[seat].gifts = gifts
-                        draft.players[seat].yakumans = yakumans
-                        draft.players[seat].stars = stars
-                        self.editor = nil
+                        closeEditor {
+                            draft.players[seat].gifts = gifts
+                            draft.players[seat].yakumans = yakumans
+                            draft.players[seat].stars = stars
+                        }
                     }
                 }
             }
+            .id(seat)
         }
+    }
+
+    private var buildDate: String {
+        guard let url = Bundle.main.url(forResource: "BuildDate", withExtension: "txt"),
+              let date = try? String(contentsOf: url, encoding: .utf8) else { return "—" }
+        return date.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func adjustDeposit(_ value: Int) {
+        let delta = value - draft.deposit
+        guard delta != 0 else { return }
+        draft.deposit = value
+        guard let seat = remainderSeat, let score = draft.players[seat].score else { return }
+        draft.players[seat].score = score - delta
+        adjustedSeat = seat
+        adjustmentFlash = UUID()
     }
 
     private func scoreSummary(stacked: Bool = false) -> some View {
@@ -348,7 +435,7 @@ struct RecordView: View {
                 .foregroundStyle(Color.black)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
-            ScoreSummaryView(total: draft.total, deposit: $draft.deposit, stacked: stacked)
+            ScoreSummaryView(total: draft.total, deposit: Binding(get: { draft.deposit }, set: adjustDeposit), stacked: stacked)
             Button {
                 Task { await registerGame() }
             } label: {
@@ -397,6 +484,8 @@ struct RecordView: View {
                 )
             }
             lastRegisteredDraft = submittedDraft
+            enteredNames.removeAll()
+            enteredScores.removeAll()
             draftBaseline = submittedDraft
             reloadedGameID = nil
         } catch let error as MavelyGameRegistration.DraftError {

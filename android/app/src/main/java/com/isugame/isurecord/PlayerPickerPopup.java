@@ -50,6 +50,7 @@ final class PlayerPickerPopup {
     private final int seatPosition;
     private final ViewTreeObserver.OnGlobalLayoutListener positionListener = this::reposition;
     private final Consumer<String> onChoose;
+    private Runnable afterSelection;
     private final PopupWindow window;
     private final LinearLayout content;
     private final LinearLayout rows;
@@ -128,7 +129,18 @@ final class PlayerPickerPopup {
             @Override public void afterTextChanged(Editable s) {}
         });
         content.addView(search);
-        window = new PopupWindow(SeatEditorWindow.wrap(content, seatPosition), 0, 0, true);
+        View bubble = SeatEditorWindow.wrap(content, seatPosition);
+        window = new PopupWindow(bubble, 0, 0, true) {
+            @Override public void dismiss() {
+                Runnable selection = afterSelection;
+                afterSelection = null;
+                boolean animated = isShowing() && SeatEditorWindow.animateBubble(anchor, bubble, seatPosition,
+                        false, selection == null ? () -> {} : selection);
+                super.dismiss();
+                if (!animated && selection != null) anchor.post(selection);
+            }
+        };
+        window.setAnimationStyle(0);
         window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
         window.setOutsideTouchable(true);
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -156,9 +168,12 @@ final class PlayerPickerPopup {
         decor.getOverlay().add(backdrop);
         decor.addOnLayoutChangeListener(backdropLayout);
         window.showAtLocation(anchor, Gravity.TOP | Gravity.LEFT, position.left, position.top);
+        SeatEditorWindow.animateFromCard(anchor, window.getContentView(), seatPosition);
         anchor.getViewTreeObserver().addOnGlobalLayoutListener(positionListener);
         update();
-        if (mode == Mode.SEARCH) openSearch();
+        if (mode == Mode.SEARCH) content.postDelayed(() -> {
+            if (window.isShowing() && mode == Mode.SEARCH) openSearch();
+        }, 250);
         if (mode == Mode.VOICE) startVoice();
         worker.submit(() -> {
             directory.refresh();
@@ -381,8 +396,8 @@ final class PlayerPickerPopup {
             row.setMinHeight(dp(44));
             row.setOnClickListener(view -> {
                 if (mode == Mode.VOICE && voiceAttempt != 0) logVoice("candidate_selected");
+                afterSelection = () -> onChoose.accept(name);
                 window.dismiss();
-                onChoose.accept(name);
             });
             rows.addView(row);
         }

@@ -11,7 +11,9 @@ struct SeatCardView: View {
     var onName: (PlayerPickerMode) -> Void = { _ in }
     var isLifted = false
     var isSwapCandidate = false
+    var adjustmentFlash: UUID? = nil
     var hasDuplicateName = false
+    @State private var adjustmentHighlighted = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -75,6 +77,33 @@ struct SeatCardView: View {
                 } else {
                     LinearKeyframe(0, duration: 0.01)
                 }
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(Color.yellow.opacity(adjustmentHighlighted ? 0.22 : 0))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12)
+                            .strokeBorder(Color.orange.opacity(adjustmentHighlighted ? 1 : 0), lineWidth: 4)
+                    }
+                    .allowsHitTesting(false)
+            }
+            .keyframeAnimator(initialValue: 0.0, trigger: adjustmentFlash) { view, angle in
+                view.rotationEffect(.degrees(angle))
+            } keyframes: { _ in
+                if adjustmentFlash != nil && !reduceMotion {
+                    LinearKeyframe(5, duration: 0.07)
+                    LinearKeyframe(-5, duration: 0.09)
+                    LinearKeyframe(0, duration: 0.09)
+                } else {
+                    LinearKeyframe(0, duration: 0.01)
+                }
+            }
+            .task(id: adjustmentFlash) {
+                adjustmentHighlighted = adjustmentFlash != nil
+                guard adjustmentHighlighted else { return }
+                do { try await Task.sleep(for: .milliseconds(250)) }
+                catch { return }
+                withAnimation(.easeOut(duration: 0.2)) { adjustmentHighlighted = false }
             }
     }
 

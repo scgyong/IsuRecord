@@ -128,8 +128,8 @@ final class PlayerExtrasDialog extends SeatEditorWindow.EditorDialog {
         footer.setGravity(Gravity.END);
         Button apply = button("적용");
         apply.setOnClickListener(view -> {
-            onClose.save(gifts, yakumans, stars);
             dismiss();
+            onClose.save(gifts, yakumans, stars);
         });
         footer.addView(apply, -2, dp(44));
         layout.addView(footer, -1, -2);

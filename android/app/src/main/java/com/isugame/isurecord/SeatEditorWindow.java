@@ -79,11 +79,14 @@ final class SeatEditorWindow {
         window.setAttributes(params);
     }
 
-    static void configure(Dialog dialog, View anchor, View content, int seat) {
-        dialog.setContentView(wrap(content, seat));
+    static void configure(EditorDialog dialog, View anchor, View content, int seat) {
+        View bubble = wrap(content, seat);
+        dialog.setContentView(bubble);
+        dialog.setAnimationViews(anchor, bubble, seat);
         Window window = dialog.getWindow();
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         window.setGravity(Gravity.CENTER);
+        window.setWindowAnimations(0);
         position(window, anchor);
         content.getViewTreeObserver().addOnGlobalLayoutListener(() -> position(window, anchor));
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
@@ -91,6 +94,80 @@ final class SeatEditorWindow {
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                 | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         dialog.setCanceledOnTouchOutside(true);
+    }
+
+    static String cardTag(int seat) { return "seat-editor-origin-" + seat; }
+
+    static void animateFromCard(View board, View bubble, int seat) {
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) return;
+        bubble.setAlpha(0f);
+        bubble.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                bubble.getViewTreeObserver().removeOnPreDrawListener(this);
+                if (!animateBubble(board, bubble, seat, true, () -> bubble.setAlpha(1f))) {
+                    bubble.setAlpha(1f);
+                }
+                return true;
+            }
+        });
+    }
+
+    static boolean animateBubble(View board, View bubble, int seat, boolean opening, Runnable completion) {
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled() || !bubble.isAttachedToWindow()
+                || bubble.getWidth() <= 0 || bubble.getHeight() <= 0) return false;
+        View root = board.getRootView();
+        Rect cardBounds;
+        if (!opening && bubble.getTag() instanceof Rect) {
+            cardBounds = (Rect) bubble.getTag();
+        } else {
+            View card = board.findViewWithTag(cardTag(seat));
+            if (card == null || !card.isAttachedToWindow()
+                    || card.getWidth() <= 0 || card.getHeight() <= 0) return false;
+            cardBounds = animationBounds(card, root);
+            if (opening) bubble.setTag(cardBounds);
+        }
+        Rect bubbleBounds = animationBounds(bubble, root);
+        android.graphics.Bitmap bitmap = android.graphics.Bitmap.createBitmap(
+                bubble.getWidth(), bubble.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
+        bubble.draw(new Canvas(bitmap));
+        android.graphics.drawable.BitmapDrawable image =
+                new android.graphics.drawable.BitmapDrawable(root.getResources(), bitmap);
+        image.setFilterBitmap(true);
+        Rect from = opening ? cardBounds : bubbleBounds;
+        Rect to = opening ? bubbleBounds : cardBounds;
+        image.setBounds(from);
+        image.setAlpha(255);
+        root.getOverlay().add(image);
+        android.animation.ValueAnimator animation = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        animation.setDuration(opening ? 240 : 220);
+        animation.setInterpolator(new android.view.animation.AccelerateDecelerateInterpolator());
+        animation.addUpdateListener(value -> {
+            float fraction = (float) value.getAnimatedValue();
+            image.setBounds(interpolate(from.left, to.left, fraction), interpolate(from.top, to.top, fraction),
+                    interpolate(from.right, to.right, fraction), interpolate(from.bottom, to.bottom, fraction));
+        });
+        animation.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator animator) {
+                root.getOverlay().remove(image);
+                completion.run();
+            }
+        });
+        animation.start();
+        return true;
+    }
+
+    private static Rect animationBounds(View view, View root) {
+        int[] location = new int[2];
+        int[] origin = new int[2];
+        view.getLocationOnScreen(location);
+        root.getLocationOnScreen(origin);
+        int left = location[0] - origin[0];
+        int top = location[1] - origin[1];
+        return new Rect(left, top, left + view.getWidth(), top + view.getHeight());
+    }
+
+    private static int interpolate(int from, int to, float fraction) {
+        return Math.round(from + (to - from) * fraction);
     }
 
     static View wrap(View content, int seat) {
@@ -181,6 +258,28 @@ final class SeatEditorWindow {
     static class EditorDialog extends Dialog {
         private boolean edited;
         private CancelButton cancelButton;
+        private View board;
+        private View bubble;
+        private int seat;
+
+        void setAnimationViews(View board, View bubble, int seat) {
+            this.board = board;
+            this.bubble = bubble;
+            this.seat = seat;
+            animateFromCard(board, bubble, seat);
+        }
+
+        @Override public void dismiss() {
+            dismissAfterAnimation(null);
+        }
+
+        void dismissAfterAnimation(Runnable completion) {
+            Runnable finished = completion == null ? () -> {} : completion;
+            boolean animated = isShowing() && bubble != null
+                    && animateBubble(board, bubble, seat, false, finished);
+            super.dismiss();
+            if (!animated && completion != null && board != null) board.post(completion);
+        }
 
         EditorDialog(Context context) { super(context); }
 

@@ -4,6 +4,8 @@ struct SeatBoardView: View {
     @Binding var draft: GameDraft
     let availableHeight: CGFloat
     var compact = false
+    var adjustedSeat: Int? = nil
+    var adjustmentFlash: UUID? = nil
     var registrationControls: RegistrationControls?
     var onCamera: (() -> Void)? = nil
     var onNewGame: (() -> Void)? = nil
@@ -124,9 +126,11 @@ struct SeatBoardView: View {
                     onName: { openPicker($0, for: seat) },
                     isLifted: lifted,
                     isSwapCandidate: !lifted && drag?.target == seat,
+                    adjustmentFlash: adjustedSeat == seat ? adjustmentFlash : nil,
                     hasDuplicateName: duplicateNames.contains(player.name.trimmingCharacters(in: .whitespacesAndNewlines))
                 )
                 .frame(width: frame.width, height: frame.height)
+                .anchorPreference(key: SeatCardBoundsKey.self, value: .bounds) { [seat: $0] }
                 .position(x: frame.midX + offset.width, y: frame.midY + offset.height)
                 .zIndex(lifted ? 1 : 0)
             }

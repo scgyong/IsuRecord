@@ -34,9 +34,11 @@ import android.widget.TextView;
 
 import java.text.NumberFormat;
 import java.util.ArrayList;
-import java.util.function.IntConsumer;
 
 final class ScoreEntryDialog extends SeatEditorWindow.EditorDialog {
+    interface OnApply {
+        void accept(int score, boolean usedRemainder);
+    }
     static final int MICROPHONE_REQUEST = 110;
     private static final String[] PLACE_NAMES = {"만 자리", "천 자리", "백 자리"};
 
@@ -46,7 +48,7 @@ final class ScoreEntryDialog extends SeatEditorWindow.EditorDialog {
     private final String name;
     private final String wind;
     private final Integer remaining;
-    private final IntConsumer onApply;
+    private final OnApply onApply;
     private final ScoreEntry entry;
     private final int initialScore;
     private final NumberFormat format = NumberFormat.getIntegerInstance();
@@ -62,7 +64,7 @@ final class ScoreEntryDialog extends SeatEditorWindow.EditorDialog {
     private boolean finishing;
 
     ScoreEntryDialog(Activity activity, View anchor, int seat, String name, String wind, int score,
-                     Integer remaining, IntConsumer onApply) {
+                     Integer remaining, OnApply onApply) {
         super(activity);
         this.activity = activity;
         this.anchor = anchor;
@@ -140,14 +142,15 @@ final class ScoreEntryDialog extends SeatEditorWindow.EditorDialog {
         }
         LinearLayout keys = row();
         addKey(keys, numberKey(0));
-        Button remainder = applyButton("나머지", () -> {
+        Button remainder = applyButton(remainderTitle(), () -> {
             if (remaining == null) return;
             entry.setScore(remaining);
-            applyScore();
+            applyScore(true);
         });
         remainder.setEnabled(remaining != null);
+        remainder.setContentDescription(remaining == null ? "나머지" : "나머지 " + format.format(remaining) + "점 적용");
         addKey(keys, remainder);
-        addKey(keys, applyButton("입력", this::applyScore));
+        addKey(keys, applyButton("입력", () -> applyScore(false)));
         addKeyRow(layout, keys, landscape);
         voiceStatus = label("", 14);
         voiceStatus.setVisibility(View.GONE);
@@ -159,15 +162,21 @@ final class ScoreEntryDialog extends SeatEditorWindow.EditorDialog {
     private Button numberKey(int digit) {
         return button(Integer.toString(digit), () -> {
             clearVoice();
-            if (entry.enter(digit)) applyScore();
+            if (entry.enter(digit)) applyScore(false);
             else render();
         });
     }
 
-    private void applyScore() {
+    private String remainderTitle() {
+        if (remaining == null || remaining == 25_000) return "나머지";
+        if (remaining % 100 == 0) return Integer.toString(remaining / 100);
+        return format.format(remaining) + "점";
+    }
+
+    private void applyScore(boolean usedRemainder) {
         clearVoice();
-        onApply.accept(entry.score());
-        dismiss();
+        int score = entry.score();
+        dismissAfterAnimation(() -> onApply.accept(score, usedRemainder));
     }
 
     private void addKeyRow(LinearLayout layout, LinearLayout keys, boolean landscape) {

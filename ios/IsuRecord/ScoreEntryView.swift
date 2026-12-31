@@ -7,7 +7,7 @@ struct ScoreEntryView: View {
     let onCancel: () -> Void
     let onChangeEdits: (Bool) -> Void
     let initialScore: Int
-    let onApply: (Int) -> Void
+    let onApply: (Int, Bool) -> Void
 
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var entry: ScoreEntry
@@ -18,7 +18,7 @@ struct ScoreEntryView: View {
 
     init(name: String, wind: GameDraft.Wind, score: Int, remainingScore: Int?,
          onCancel: @escaping () -> Void = {}, onChangeEdits: @escaping (Bool) -> Void = { _ in },
-         onApply: @escaping (Int) -> Void) {
+         onApply: @escaping (Int, Bool) -> Void) {
         self.name = name
         self.wind = wind
         self.remainingScore = remainingScore
@@ -30,6 +30,13 @@ struct ScoreEntryView: View {
     }
 
     private var compactHeight: Bool { verticalSizeClass == .compact }
+
+    private var remainderTitle: String {
+        guard let remainingScore, remainingScore != GameDraft.startingScore else { return "나머지" }
+        return remainingScore.isMultiple(of: 100)
+            ? String(remainingScore / 100)
+            : "\(remainingScore.formatted())점"
+    }
 
     var body: some View {
         ScrollView {
@@ -80,13 +87,14 @@ struct ScoreEntryView: View {
                         Button {
                             guard let remainingScore else { return }
                             entry.setScore(remainingScore)
-                            applyScore()
+                            applyScore(usedRemainder: true)
                         } label: {
-                            keyLabel("나머지")
+                            keyLabel(remainderTitle)
                         }
                         .buttonStyle(.borderedProminent)
+                        .accessibilityLabel(remainingScore.map { "나머지 \($0.formatted())점 적용" } ?? "나머지")
                         .disabled(remainingScore.map { !(-ScoreEntry.maximum...ScoreEntry.maximum).contains($0) } ?? true)
-                        Button(action: applyScore) {
+                        Button(action: { applyScore() }) {
                             keyLabel("입력")
                         }
                         .buttonStyle(.borderedProminent)
@@ -151,9 +159,9 @@ struct ScoreEntryView: View {
         speech.stop()
     }
 
-    private func applyScore() {
+    private func applyScore(usedRemainder: Bool = false) {
         stopVoice()
-        onApply(entry.score)
+        onApply(entry.score, usedRemainder)
     }
 
     private func numberKey(_ value: Int) -> some View {
@@ -311,6 +319,6 @@ private struct DigitTrack: View, Animatable {
 }
 
 #Preview {
-    ScoreEntryView(name: "김기용", wind: .east, score: 25_000, remainingScore: 17_800) { _ in }
+    ScoreEntryView(name: "김기용", wind: .east, score: 25_000, remainingScore: 17_800) { _, _ in }
         .frame(width: 340)
 }

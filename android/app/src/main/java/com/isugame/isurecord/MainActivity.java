@@ -81,6 +81,9 @@ public class MainActivity extends Activity {
     private int dragTarget = -1;
 
     private ScoreEntryDialog scoreEditor;
+    private int enteredNames;
+    private int enteredScores;
+    private int remainderSeat = -1;
     private TextView totalLabel;
     private Button registerButton;
     private SharedPreferences settings;
@@ -117,6 +120,9 @@ public class MainActivity extends Activity {
             east = state.getInt("east");
             deposit = state.getInt("deposit");
             lastRegisteredDraft = state.getString("lastRegisteredDraft");
+            remainderSeat = state.getInt("remainderSeat", -1);
+            enteredNames = state.getInt("enteredNames");
+            enteredScores = state.getInt("enteredScores");
             for (int seat = 0; seat < names.length; seat++) {
                 try {
                     giftsBySeat.set(seat, PlayerExtrasDialog.readItems(new JSONArray(state.getString("gifts" + seat, "[]"))));
@@ -312,7 +318,20 @@ public class MainActivity extends Activity {
     private void showRegistrationSettings() {
         if (pendingRegistration != null || scoreEditor != null) return;
         int[] pendingChoice = {liveRegistration ? 1 : 0};
-        new AlertDialog.Builder(this).setTitle("설정")
+        String version;
+        try {
+            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (PackageManager.NameNotFoundException error) {
+            version = "—";
+        }
+        LinearLayout heading = new LinearLayout(this);
+        heading.setOrientation(LinearLayout.VERTICAL);
+        heading.setPadding(dp(24), dp(20), dp(24), dp(8));
+        heading.addView(label("설정", 20, true));
+        TextView versionInfo = label("버전 " + version + " · 빌드 날짜 " + getString(R.string.build_date), 14, false);
+        versionInfo.setPadding(0, dp(8), 0, 0);
+        heading.addView(versionInfo);
+        new AlertDialog.Builder(this).setCustomTitle(heading)
                 .setSingleChoiceItems(
                         new String[]{"가상등록 · 서버 전송 없이 성공 처리", "실제등록 · Mavely에 업로드"},
                         pendingChoice[0], (dialog, which) -> pendingChoice[0] = which)
@@ -378,6 +397,9 @@ public class MainActivity extends Activity {
         state.putIntArray("stars", stars);
         state.putInt("east", east);
         state.putInt("deposit", deposit);
+        state.putInt("remainderSeat", remainderSeat);
+        state.putInt("enteredNames", enteredNames);
+        state.putInt("enteredScores", enteredScores);
         state.putString("lastRegisteredDraft", lastRegisteredDraft);
         state.putString("draftBaseline", draftBaseline);
         for (int seat = 0; seat < names.length; seat++) {
@@ -432,27 +454,41 @@ public class MainActivity extends Activity {
         Button minus = control("−", "공탁금 1,000점 빼기");
         minus.setEnabled(deposit > 0);
         minus.setAlpha(deposit > 0 ? 1f : 0.4f);
-        minus.setOnClickListener(view -> { deposit -= 1000; render(); });
+        minus.setOnClickListener(view -> adjustDeposit(-1000));
         depositRow.addView(minus, dp(44), dp(44));
         TextView amount = label(numberFormat.format(deposit), 16, true);
         amount.setGravity(Gravity.CENTER);
         amount.setPadding(dp(8), 0, dp(8), 0);
         depositRow.addView(amount, -2, dp(44));
         Button plus = control("+", "공탁금 1,000점 더하기");
-        plus.setOnClickListener(view -> { deposit += 1000; render(); });
+        plus.setOnClickListener(view -> adjustDeposit(1000));
         depositRow.addView(plus, dp(44), dp(44));
         summary.addView(depositRow);
 
         totalLabel = label("", 16, true);
+        totalLabel.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         if (landscape) {
             summary.addView(label("점수 합계", 16, false), -1, dp(28));
-            totalLabel.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-            totalLabel.setContentDescription("점수 합계");
+            summary.addView(totalLabel, -1, dp(30));
+        } else {
+            LinearLayout totalRow = new LinearLayout(this);
+            totalRow.setGravity(Gravity.CENTER_VERTICAL);
+            totalRow.addView(label("점수 합계", 16, false), -2, -1);
+            totalRow.addView(totalLabel, new LinearLayout.LayoutParams(0, -1, 1));
+            summary.addView(totalRow, -1, dp(40));
         }
-        summary.addView(totalLabel, -1, dp(landscape ? 30 : 40));
         String registerLabel = pendingRegistration != null ? "등록 중…"
                 : liveRegistration ? "Mavely에 등록" : "가상등록";
         registerButton = control(registerLabel, registerLabel);
+        int[] enabledState = {android.R.attr.state_enabled};
+        int[][] registerStates = {enabledState, {}};
+        android.graphics.drawable.StateListDrawable registerBackground =
+                new android.graphics.drawable.StateListDrawable();
+        registerBackground.addState(enabledState, background(0xFF1565C0, Color.TRANSPARENT, 8));
+        registerBackground.addState(new int[0], background(0xFFE2F0EB, Color.TRANSPARENT, 8));
+        registerButton.setBackground(registerBackground);
+        registerButton.setTextColor(new android.content.res.ColorStateList(
+                registerStates, new int[]{Color.WHITE, TEAL}));
         registerButton.setOnClickListener(view -> register());
         summary.addView(registerButton, -1, dp(48));
         if (liveRegistration && !PlayerDirectory.NETWORK_ENABLED) {
@@ -589,6 +625,9 @@ public class MainActivity extends Activity {
         giftsBySeat.forEach(List::clear);
         yakumansBySeat.forEach(List::clear);
         deposit = 0;
+        remainderSeat = -1;
+        enteredNames = 0;
+        enteredScores = 0;
     }
 
     private void enableSeatDrag(View handle, View card, int seat) {
@@ -751,6 +790,7 @@ public class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         seatCards[position] = card;
+        card.setTag(SeatEditorWindow.cardTag(position));
         card.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(View view) {
                 for (View current = view; current != board && current.getParent() instanceof ViewGroup;
@@ -870,13 +910,29 @@ public class MainActivity extends Activity {
                             stars[position] = 0;
                             names[position] = name;
                             render();
+                            advancePicker(position, mode);
                         }).show();
                 return;
             }
             names[position] = name;
             render();
+            advancePicker(position, mode);
         });
         picker.show();
+    }
+
+    private void advancePicker(int seat, PlayerPickerPopup.Mode mode) {
+        enteredNames |= 1 << seat;
+        int next = nextUnenteredSeat(seat, enteredNames);
+        if (next >= 0 && !isFinishing() && !isDestroyed()) showPicker(next, mode);
+    }
+
+    private int nextUnenteredSeat(int seat, int enteredSeats) {
+        for (int offset = 1; offset < WINDS.length; offset++) {
+            int candidate = (seat + offset) % WINDS.length;
+            if ((enteredSeats & (1 << candidate)) == 0) return candidate;
+        }
+        return -1;
     }
 
     private String popupPlayerName(int seat) {
@@ -891,9 +947,13 @@ public class MainActivity extends Activity {
         if (picker != null) picker.dismiss();
         if (scoreEditor != null) return;
         int score = scores[seat] == null ? STARTING_SCORE : scores[seat];
-        scoreEditor = new ScoreEntryDialog(this, board, seat, popupPlayerName(seat), popupWind(seat), score, remainingScore(seat), value -> {
+        scoreEditor = new ScoreEntryDialog(this, board, seat, popupPlayerName(seat), popupWind(seat), score, remainingScore(seat), (value, usedRemainder) -> {
             scores[seat] = value;
+            if (usedRemainder) remainderSeat = seat;
             updateScores();
+            enteredScores |= 1 << seat;
+            int next = nextUnenteredSeat(seat, enteredScores);
+            if (next >= 0 && !isFinishing() && !isDestroyed()) openScoreEditor(next);
         });
         scoreEditor.setOnDismissListener(dialog -> {
             scoreEditor = null;
@@ -913,6 +973,40 @@ public class MainActivity extends Activity {
         return Math.abs(remaining) <= ScoreEntry.MAX_SCORE ? remaining : null;
     }
 
+    private void adjustDeposit(int delta) {
+        deposit += delta;
+        int seat = remainderSeat;
+        boolean adjusted = seat >= 0 && scores[seat] != null;
+        if (adjusted) scores[seat] -= delta;
+        render();
+        if (adjusted) flashAdjustedCard(seatCards[seat]);
+    }
+
+    private void flashAdjustedCard(View card) {
+        card.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View view, int left, int top, int right, int bottom,
+                                                 int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                if (right <= left || bottom <= top) return;
+                view.removeOnLayoutChangeListener(this);
+                showAdjustedCardFlash(view);
+            }
+        });
+    }
+
+    private void showAdjustedCardFlash(View card) {
+        GradientDrawable flash = background(0x38FFDB40, 0xFFE67C00, 12);
+        flash.setStroke(dp(4), 0xFFE67C00);
+        flash.setBounds(0, 0, card.getWidth(), card.getHeight());
+        card.getOverlay().add(flash);
+        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+            android.animation.ObjectAnimator shake =
+                    android.animation.ObjectAnimator.ofFloat(card, View.ROTATION, 0f, 5f, -5f, 0f);
+            shake.setDuration(250);
+            shake.start();
+        }
+        card.postDelayed(() -> card.getOverlay().remove(flash), 450);
+    }
+
     private void updateScores() {
         if (reloadLineups != null && !draftFingerprint().equals(draftBaseline)) reloadLineups = null;
         for (int position = 0; position < scores.length; position++) {
@@ -923,8 +1017,8 @@ public class MainActivity extends Activity {
         }
         Integer total = total();
         String totalText = total == null ? "—" : numberFormat.format(total);
-        totalLabel.setText(landscape() ? totalText : "점수 합계  " + totalText);
-        if (landscape()) totalLabel.setContentDescription("점수 합계 " + totalText);
+        totalLabel.setText(totalText);
+        totalLabel.setContentDescription("점수 합계 " + totalText);
         registerButton.setEnabled(canRegister());
         registerButton.setAlpha(registerButton.isEnabled() ? 1f : 0.45f);
     }
@@ -1118,6 +1212,8 @@ public class MainActivity extends Activity {
 
     private void finishRegistration(String title, String message) {
         lastRegisteredDraft = draftFingerprint();
+        enteredNames = 0;
+        enteredScores = 0;
         draftBaseline = lastRegisteredDraft;
         reloadLineups = null;
         render();

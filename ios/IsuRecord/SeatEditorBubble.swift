@@ -1,12 +1,25 @@
 import SwiftUI
 
+struct SeatCardBoundsKey: PreferenceKey {
+    static var defaultValue: [Int: Anchor<CGRect>] { [:] }
+    static func reduce(value: inout [Int: Anchor<CGRect>], nextValue: () -> [Int: Anchor<CGRect>]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
+    }
+}
+
 struct SeatEditorBubble<Content: View>: View {
     let seat: Int
     let availableSize: CGSize
     let boardCenter: CGPoint
     var bottomExtension: CGFloat = 0
     var allowsOutsideDismiss = true
+    var source: CGRect? = nil
+    var closing = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var progress: CGFloat = 0
+    @State private var openingSource: CGRect?
     let onDismiss: () -> Void
+    var onClosed: () -> Void = {}
     @ViewBuilder var content: () -> Content
     @State private var cancelFlash = 0
 
@@ -18,8 +31,14 @@ struct SeatEditorBubble<Content: View>: View {
         let height = min(maximumHeight, max(0, availableSize.height + bottomExtension - 2 * marginY))
         let insetX = width / 2 + marginX
         let insetY = height / 2 + marginY
+        let cardFrame = openingSource ?? source
+        let displayedProgress = cardFrame == nil || reduceMotion ? 1 : progress
+        let destination = CGPoint(
+            x: min(max(boardCenter.x, insetX), availableSize.width - insetX),
+            y: min(max(boardCenter.y, insetY), availableSize.height + bottomExtension - insetY)
+        )
         ZStack {
-            Color.black.opacity(allowsOutsideDismiss ? 0.22 : 0.60)
+            Color.black.opacity(displayedProgress * (allowsOutsideDismiss ? 0.22 : 0.60))
                 .ignoresSafeArea(.container, edges: .all)
                 .contentShape(Rectangle())
                 .onTapGesture {
@@ -46,12 +65,62 @@ struct SeatEditorBubble<Content: View>: View {
                 }
                 .accessibilityAddTraits(.isModal)
                 .accessibilityAction(.escape, onDismiss)
-                .position(
-                    x: min(max(boardCenter.x, insetX), availableSize.width - insetX),
-                    y: min(max(boardCenter.y, insetY), availableSize.height + bottomExtension - insetY)
-                )
+                .modifier(SeatEditorMotion(
+                    progress: displayedProgress,
+                    source: cardFrame ?? CGRect(origin: destination, size: CGSize(width: width, height: height)),
+                    destination: destination,
+                    size: CGSize(width: width, height: height)
+                ))
+                .position(destination)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .allowsHitTesting(!closing)
+        .task(id: closing) {
+            if openingSource == nil { openingSource = source }
+            if source == nil || reduceMotion {
+                if closing { onClosed() }
+                return
+            }
+            if !closing {
+                // Let the source-sized frame render before expanding.
+                do { try await Task.sleep(for: .milliseconds(35)) }
+                catch { return }
+            }
+            let initial = progress
+            let target: CGFloat = closing ? 0 : 1
+            let start = ProcessInfo.processInfo.systemUptime
+            while !Task.isCancelled {
+                let fraction = min(1, (ProcessInfo.processInfo.systemUptime - start) / 0.28)
+                let eased = fraction * fraction * (3 - 2 * fraction)
+                progress = initial + (target - initial) * eased
+                if fraction == 1 {
+                    if closing {
+                        do { try await Task.sleep(for: .milliseconds(20)) }
+                        catch { return }
+                        onClosed()
+                    }
+                    return
+                }
+                do { try await Task.sleep(for: .milliseconds(8)) }
+                catch { return }
+            }
+        }
+    }
+}
+
+private struct SeatEditorMotion: ViewModifier {
+    var progress: CGFloat
+    let source: CGRect
+    let destination: CGPoint
+    let size: CGSize
+
+    func body(content: Content) -> some View {
+        let remaining = 1 - progress
+        content
+            .scaleEffect(x: progress + remaining * source.width / max(size.width, 1),
+                         y: progress + remaining * source.height / max(size.height, 1))
+            .offset(x: remaining * (source.midX - destination.x),
+                    y: remaining * (source.midY - destination.y))
     }
 }
 
