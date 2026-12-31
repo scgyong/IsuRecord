@@ -97,6 +97,11 @@ struct RecentRegistrations {
         return tokens
     }
 
+    func remove(gameID: Int) {
+        guard let entries = try? read() else { return }
+        try? write(entries.filter { $0.gameID != gameID })
+    }
+
     private func read() throws -> [Entry] {
         guard let data = defaults.data(forKey: key) else { return [] }
         return try JSONDecoder().decode([Entry].self, from: data)
@@ -110,7 +115,7 @@ struct RecentRegistrations {
         entries.filter { $0.createdAt.map { now.timeIntervalSince($0) < 3600 } ?? true }
     }
 
-    private static func serverDate(_ value: String?) -> Date? {
+    static func serverDate(_ value: String?) -> Date? {
         guard let value else { return nil }
         let normalized = value.replacingOccurrences(of: " ", with: "T")
         let hasZone = normalized.range(of: "[zZ]$|[+-][0-9]{2}:?[0-9]{2}$", options: .regularExpression) != nil

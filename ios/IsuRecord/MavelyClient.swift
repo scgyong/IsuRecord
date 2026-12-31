@@ -13,46 +13,99 @@ actor MavelyClient {
         struct Seat {
             let name: String?
             let wind: String?
+            let rate: Int?
+            let ranking: Int?
+            let stars: Int?
+            let uma: Int?
         }
 
         let id: Int
         let date: String?
         let createdAt: String?
-        let seats: [Seat]
+        struct Winner: Decodable {
+            let winner: Person
+            let gift: GameDraft.Extra?
+            let award: Award?
+            let status: String?
 
-        private enum CodingKeys: String, CodingKey {
-            case id, date
-            case createdAt = "created_at"
-            case name1 = "name_1", name2 = "name_2", name3 = "name_3", name4 = "name_4"
-            case wind1 = "wind_1", wind2 = "wind_2", wind3 = "wind_3", wind4 = "wind_4"
+            struct Award: Decodable {
+                let id: Int
+                let name: String
+                let why: String?
+
+                var isYakuman: Bool {
+                    why == "yakuman" || (4...6).contains(id) || (17...29).contains(id)
+                }
+            }
+
+            struct Person: Decodable { let name: String }
+        }
+
+        let seats: [Seat]
+        let deposit: Int?
+        let gifts: [Winner]
+        let awards: [Winner]
+
+        func editingDraft(from original: GameDraft) -> GameDraft? {
+            guard let deposit else { return nil }
+            var draft = original
+            draft.startNewGame()
+            draft.deposit = deposit
+            for position in draft.players.indices {
+                let wind = draft.wind(at: position).rawValue
+                guard let seat = seats.first(where: { $0.wind == wind }),
+                      let name = seat.name, !name.isEmpty, let rate = seat.rate else { return nil }
+                let (score, overflow) = rate.addingReportingOverflow(GameDraft.startingScore)
+                guard !overflow else { return nil }
+                draft.players[position] = .init(
+                    name: name, score: score,
+                    gifts: gifts.filter { $0.winner.name == name && $0.status != "cancelled" }.compactMap(\.gift),
+                    yakumans: awards.filter { $0.winner.name == name && $0.award?.isYakuman == true }.compactMap { $0.award.map { .init(id: $0.id, name: $0.name) } },
+                    stars: seat.stars ?? 0
+                )
+            }
+            return draft.duplicateNames.isEmpty ? draft : nil
+        }
+
+        private struct Key: CodingKey {
+            let stringValue: String
+            var intValue: Int? { nil }
+            init(stringValue: String) { self.stringValue = stringValue }
+            init?(intValue: Int) { return nil }
         }
 
         init(from decoder: Decoder) throws {
-            let fields = try decoder.container(keyedBy: CodingKeys.self)
-            id = try fields.decode(Int.self, forKey: .id)
-            date = try fields.decodeIfPresent(String.self, forKey: .date)
-            createdAt = try fields.decodeIfPresent(String.self, forKey: .createdAt)
-            seats = try zip(
-                [CodingKeys.name1, .name2, .name3, .name4],
-                [CodingKeys.wind1, .wind2, .wind3, .wind4]
-            ).map { name, wind in
-                Seat(
-                    name: try fields.decodeIfPresent(String.self, forKey: name),
-                    wind: try fields.decodeIfPresent(String.self, forKey: wind)
-                )
+            let fields = try decoder.container(keyedBy: Key.self)
+            func value<T: Decodable>(_ key: String, as type: T.Type) throws -> T? {
+                try fields.decodeIfPresent(type, forKey: Key(stringValue: key))
+            }
+            id = try fields.decode(Int.self, forKey: Key(stringValue: "id"))
+            date = try value("date", as: String.self)
+            createdAt = try value("created_at", as: String.self)
+            deposit = try value("deposit", as: Int.self)
+            gifts = try value("giftwinner_set", as: [Winner].self) ?? []
+            awards = try value("awardwinner_set", as: [Winner].self) ?? []
+            seats = try (1...4).map { index in
+                Seat(name: try value("name_\(index)", as: String.self),
+                     wind: try value("wind_\(index)", as: String.self),
+                     rate: try value("rate_\(index)", as: Int.self),
+                     ranking: try value("ranking_\(index)", as: Int.self),
+                     stars: try value("star_\(index)", as: Int.self),
+                     uma: try value("uma_\(index)", as: Int.self))
             }
         }
     }
 
     private struct RecentGamesResponse: Decodable {
         let results: [RecentGame]
+        let next: String?
     }
 
     private let session: URLSession
     private let baseURL = URL(string: "https://mavely-da8c3a6d88f9.herokuapp.com")!
     private var membersCache: (items: [Member], expires: Date)?
-    private var gamesCache: (items: [RecentGame], expires: Date)?
-    private var recentGamesRequest: Task<[RecentGame], Error>?
+    private var gamesCache: (page: RecentGamesResponse, expires: Date)?
+    private var recentGamesRequest: Task<RecentGamesResponse, Error>?
     private let directoryDefaults = UserDefaults.standard
     private let memberNamesKey = "mavely.cachedMemberNames"
     private let recentNamesKey = "mavely.cachedRecentNames"
@@ -85,33 +138,46 @@ actor MavelyClient {
     }
 
     func fetchRecentGames(forceRefresh: Bool = false) async throws -> [RecentGame] {
-        if !forceRefresh, let gamesCache, gamesCache.expires > .now {
-            print("[Mavely] 최근 대국 캐시 \(gamesCache.items.count)건")
-            return gamesCache.items
-        }
+        try await fetchFirstRecentPage(forceRefresh: forceRefresh).results
+    }
 
+    private func fetchFirstRecentPage(forceRefresh: Bool = false) async throws -> RecentGamesResponse {
         if let recentGamesRequest {
             return try await recentGamesRequest.value
         }
 
-        let url = baseURL.appending(path: "/api/new_games/", directoryHint: .isDirectory)
-            .appending(queryItems: [
-                URLQueryItem(name: "ordering", value: "-date"),
-                URLQueryItem(name: "page_size", value: "5")
-            ])
+        if !forceRefresh, let gamesCache, gamesCache.expires > .now {
+            print("[Mavely] 최근 대국 캐시 \(gamesCache.page.results.count)건")
+            return gamesCache.page
+        }
+
         let request = Task {
-            let response: RecentGamesResponse = try await get(
-                url, cachePolicy: forceRefresh ? .reloadIgnoringLocalCacheData : .useProtocolCachePolicy
-            )
-            reconcileRecentRegistrations(with: response.results)
-            gamesCache = (response.results, .now.addingTimeInterval(10 * 60))
-            print("[Mavely] 최근 대국 조회 완료 \(response.results.count)건")
-            directoryDefaults.set(response.results.flatMap(\.seats).compactMap(\.name), forKey: recentNamesKey)
-            return response.results
+            let response = try await fetchRecentPage(1)
+            storeFirstRecentPage(response)
+            return response
         }
         recentGamesRequest = request
         defer { recentGamesRequest = nil }
         return try await request.value
+    }
+
+    private func storeFirstRecentPage(_ response: RecentGamesResponse) {
+        reconcileRecentRegistrations(with: response.results)
+        gamesCache = (response, .now.addingTimeInterval(10 * 60))
+        print("[Mavely] 공용 최근 대국 캐시 갱신 \(response.results.count)건")
+        directoryDefaults.set(response.results.flatMap(\.seats).compactMap(\.name), forKey: recentNamesKey)
+    }
+
+    private func fetchRecentPage(_ number: Int, pageSize: Int = 5) async throws -> RecentGamesResponse {
+        let url = baseURL.appending(path: "/api/new_games/", directoryHint: .isDirectory)
+            .appending(queryItems: [
+                URLQueryItem(name: "page", value: String(number)),
+                URLQueryItem(name: "page_size", value: String(pageSize)),
+                URLQueryItem(name: "ordering", value: "-date")
+            ])
+        let response: RecentGamesResponse = try await get(url, cachePolicy: .reloadIgnoringLocalCacheData)
+        print("[Mavely] 최근 대국 서버 응답 page=\(number) page_size=\(pageSize) · \(response.results.count)건")
+        return response
     }
 
     func latestGameDates(for names: [String]) async -> [String: String] {
@@ -163,6 +229,85 @@ actor MavelyClient {
         RecentRegistrations().reconcile(serverDates: dates)
     }
 
+    struct EditingRecord: Identifiable {
+        let game: RecentGame
+        let canWrite: Bool
+        var id: Int { game.id }
+    }
+
+    func fetchEditingRecords() async throws -> [EditingRecord] {
+        let cutoff = Date.now.addingTimeInterval(-3_600)
+        var page = 1
+        let pageSize = 100
+        var response = try await fetchRecentPage(1, pageSize: pageSize)
+        print("[Mavely] 수정 조회 첫 페이지 · 40295 포함=\(response.results.contains { $0.id == 40295 })")
+        storeFirstRecentPage(RecentGamesResponse(results: Array(response.results.prefix(5)), next: nil))
+        var recent: [RecentGame] = []
+        var seen: Set<Int> = []
+        while true {
+            print("[Mavely] 수정 조회 서버 ID page=\(page) \(response.results.map(\.id))")
+            let newGames = response.results.filter { seen.insert($0.id).inserted }
+            guard !newGames.isEmpty else { break }
+            recent.append(contentsOf: newGames)
+            guard response.next != nil, let last = response.results.last else { break }
+            if let createdAt = RecentRegistrations.serverDate(last.createdAt), createdAt <= cutoff { break }
+            page += 1
+            response = try await fetchRecentPage(page, pageSize: pageSize)
+        }
+        reconcileRecentRegistrations(with: recent)
+        let ids = Set(try RecentRegistrations().editableEntries().map(\.gameID))
+        var records = recent.filter { ids.contains($0.id) }
+        #if DEBUG
+        let preferredIDs = [40295, 40360, 40341]
+        let examples = preferredIDs.compactMap { id in recent.first { $0.id == id } }
+        let exampleIDs = Set(examples.map(\.id))
+        let fallback = recent.lazy.filter { !exampleIDs.contains($0.id) }.prefix(preferredIDs.count - examples.count)
+        let previewIDs = exampleIDs.union(fallback.map(\.id))
+        records = recent.filter { ids.contains($0.id) || previewIDs.contains($0.id) }
+        #endif
+        print("[Mavely] 수정 목록 ID \(records.map(\.id))")
+        return records.map { EditingRecord(game: $0, canWrite: ids.contains($0.id)) }
+    }
+
+    func fetchEditingDetail(for record: EditingRecord) async throws -> EditingRecord {
+        let game: RecentGame = try await get(gameURL(record.id), cachePolicy: .reloadIgnoringLocalCacheData)
+        guard game.id == record.id else { throw URLError(.badServerResponse) }
+        return EditingRecord(game: game, canWrite: record.canWrite)
+    }
+
+    private func gameURL(_ id: Int) -> URL {
+        baseURL.appending(path: "/api/new_games/\(id)/", directoryHint: .isDirectory)
+    }
+
+    private func writeRequest(id: Int, url: URL, method: String) throws -> URLRequest {
+        guard let receipt = try RecentRegistrations().editableEntries().first(where: { $0.gameID == id }),
+              !receipt.writeToken.isEmpty else { throw URLError(.userAuthenticationRequired) }
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.setValue(receipt.writeToken, forHTTPHeaderField: "X-Game-Write-Token")
+        return request
+    }
+
+    func update(_ registration: MavelyGameRegistration, id: Int) async throws {
+        let url = baseURL.appending(path: "/api/history/new/", directoryHint: .isDirectory)
+        var request = try writeRequest(id: id, url: url, method: "PUT")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONEncoder().encode(registration)
+        let (_, response) = try await loggedData(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode)
+        else { throw URLError(.badServerResponse) }
+        gamesCache = nil
+    }
+
+    func deleteGame(id: Int) async throws {
+        let request = try writeRequest(id: id, url: gameURL(id), method: "DELETE")
+        let (_, response) = try await loggedData(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode)
+        else { throw URLError(.badServerResponse) }
+        RecentRegistrations().remove(gameID: id)
+        gamesCache = nil
+    }
+
     enum RegistrationResult {
         case simulated
         case saved(editableReceiptStored: Bool)
@@ -189,6 +334,7 @@ actor MavelyClient {
         }
         let receipt = try JSONDecoder().decode(MavelyRegistrationReceipt.self, from: data)
         guard receipt.message == "OK" else { throw URLError(.badServerResponse) }
+        gamesCache = nil
         let stored = RecentRegistrations().save(receipt: receipt, registration: registration)
         return .saved(editableReceiptStored: stored)
     }
@@ -252,7 +398,9 @@ actor MavelyClient {
         let operation = keys.isEmpty ? "\(method) \(path)" : "\(method) \(path) (\(keys))"
         print("[Mavely] 요청 \(operation)")
         do {
-            let (data, response) = try await session.data(for: request)
+            let delegate = request.value(forHTTPHeaderField: "X-Game-Write-Token") == nil
+                ? nil : RejectWriteRedirects()
+            let (data, response) = try await session.data(for: request, delegate: delegate)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             print("[Mavely] 응답 \(operation) HTTP \(status), \(data.count) bytes")
             return (data, response)
@@ -260,5 +408,14 @@ actor MavelyClient {
             print("[Mavely] 요청 실패 \(operation): \(error.localizedDescription)")
             throw error
         }
+    }
+}
+
+
+private final class RejectWriteRedirects: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
     }
 }

@@ -29,6 +29,8 @@ final class PlayerDirectory {
     private static final String TAG = "Mavely";
     private static final String INITIALS = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
     private static final long MINUTE = 60_000;
+    private static final String RECENT_PAGE_KEY = "recent_first_page";
+    private static final int RECENT_PAGE_SIZE = 5;
     private final SharedPreferences cache;
     private final RecentRegistrations registrations;
 
@@ -72,19 +74,35 @@ final class PlayerDirectory {
     private void refreshRecent() {
         pruneRecentRegistrations();
         if (!NETWORK_ENABLED) return;
-        if (!expired("recent", 10)) {
-            Log.d(TAG, "최근 대국 캐시");
-            return;
-        }
         try {
-            fetchRecentSeats();
+            fetchFirstRecentPage(false);
         } catch (IOException | JSONException error) {
             Log.w(TAG, "최근 대국 갱신 실패: " + error.getClass().getSimpleName());
         }
     }
 
-    JSONArray fetchRecentSeats() throws IOException, JSONException {
-        JSONArray rows = new JSONObject(get(gamePath(5, null))).getJSONArray("results");
+    private synchronized JSONObject fetchFirstRecentPage(boolean force) throws IOException, JSONException {
+        if (!force && !expired(RECENT_PAGE_KEY, 10)) {
+            String cached = cache.getString(RECENT_PAGE_KEY, null);
+            if (cached != null) {
+                try {
+                    JSONObject page = new JSONObject(cached);
+                    page.getJSONArray("results");
+                    Log.d(TAG, "최근 대국 캐시");
+                    return page;
+                } catch (JSONException ignored) {
+                    // Fetch a fresh page if the saved response cannot be read.
+                }
+            }
+        }
+
+        JSONObject page = fetchRecentPage(1, RECENT_PAGE_SIZE);
+        storeFirstRecentPage(page);
+        return page;
+    }
+
+    private synchronized void storeFirstRecentPage(JSONObject page) throws JSONException {
+        JSONArray rows = page.getJSONArray("results");
         registrations.reconcile(rows);
         Set<String> names = new LinkedHashSet<>();
         for (int i = 0; i < rows.length(); i++) {
@@ -94,8 +112,31 @@ final class PlayerDirectory {
                 if (!name.isEmpty()) names.add(name);
             }
         }
+        long now = System.currentTimeMillis();
+        cache.edit().putString(RECENT_PAGE_KEY, page.toString())
+                .putLong(RECENT_PAGE_KEY + ":time", now)
+                .putString("recent", new JSONArray(new ArrayList<>(names)).toString())
+                .putLong("recent:time", now)
+                .apply();
+        Log.d(TAG, "공용 최근 대국 캐시 갱신 " + rows.length() + "건");
+    }
+
+    private JSONObject fetchRecentPage(int page, int pageSize) throws IOException, JSONException {
+        JSONObject response = new JSONObject(get("/api/new_games/?page=" + page + "&page_size="
+                + pageSize + "&ordering=-date"));
+        Log.d(TAG, "최근 대국 서버 응답 page=" + page + " page_size=" + pageSize
+                + " · " + response.getJSONArray("results").length() + "건");
+        return response;
+    }
+
+    private synchronized void invalidateRecentPage() {
+        cache.edit().remove(RECENT_PAGE_KEY).remove(RECENT_PAGE_KEY + ":time").apply();
+    }
+
+    JSONArray fetchRecentSeats() throws IOException, JSONException {
+        JSONArray rows = fetchFirstRecentPage(true).getJSONArray("results");
         JSONArray lineups = new JSONArray();
-        for (int i = 0; i < Math.min(rows.length(), 5); i++) {
+        for (int i = 0; i < Math.min(rows.length(), RECENT_PAGE_SIZE); i++) {
             JSONObject game = rows.getJSONObject(i);
             JSONObject lineup = new JSONObject();
             for (int seat = 1; seat <= 4; seat++) {
@@ -105,8 +146,6 @@ final class PlayerDirectory {
             }
             lineups.put(lineup);
         }
-        save("recent", new ArrayList<>(names));
-        Log.d(TAG, "최근 대국 조회 완료 " + rows.length() + "건");
         return lineups;
     }
 
@@ -181,10 +220,110 @@ final class PlayerDirectory {
         }
     }
 
+    static final class EditingRecord {
+        final JSONObject game;
+        final long id;
+        final boolean canWrite;
+
+        EditingRecord(JSONObject game, boolean canWrite) throws JSONException {
+            this.game = game;
+            id = game.getLong("id");
+            this.canWrite = canWrite;
+        }
+    }
+
+    List<EditingRecord> fetchEditingRecords(boolean debug) throws IOException, JSONException {
+        long cutoff = System.currentTimeMillis() - 3_600_000;
+        JSONArray rows = new JSONArray();
+        Set<Long> seen = new java.util.HashSet<>();
+        int pageSize = 100;
+        for (int page = 1; ; page++) {
+            JSONObject response = fetchRecentPage(page, pageSize);
+            JSONArray results = response.getJSONArray("results");
+            List<Long> serverIDs = new ArrayList<>();
+            for (int i = 0; i < results.length(); i++) {
+                serverIDs.add(results.getJSONObject(i).getLong("id"));
+            }
+            Log.d(TAG, "수정 조회 서버 ID page=" + page + " " + serverIDs);
+            if (page == 1) {
+                Log.d(TAG, "수정 조회 첫 페이지 · 40295 포함=" + serverIDs.contains(40295L));
+                JSONArray latest = new JSONArray();
+                for (int i = 0; i < Math.min(results.length(), RECENT_PAGE_SIZE); i++) {
+                    latest.put(results.getJSONObject(i));
+                }
+                storeFirstRecentPage(new JSONObject().put("results", latest));
+            }
+            int previousCount = rows.length();
+            for (int i = 0; i < results.length(); i++) {
+                JSONObject game = results.getJSONObject(i);
+                if (seen.add(serverIDs.get(i))) rows.put(game);
+            }
+            if (rows.length() == previousCount || response.isNull("next")) break;
+            JSONObject last = results.getJSONObject(results.length() - 1);
+            long createdAt = RecentRegistrations.serverTime(last.optString("created_at"));
+            if (createdAt > 0 && createdAt <= cutoff) break;
+        }
+        registrations.reconcile(rows);
+        Set<Long> ids = new java.util.HashSet<>();
+        for (JSONObject item : registrations.editableEntries()) ids.add(item.getLong("game_id"));
+        List<EditingRecord> records = new ArrayList<>();
+        Set<Long> previewIDs = new java.util.HashSet<>();
+        if (debug) {
+            long[] preferredIDs = {40295, 40360, 40341};
+            for (long preferredID : preferredIDs) {
+                if (seen.contains(preferredID)) previewIDs.add(preferredID);
+            }
+            for (int i = 0; i < rows.length() && previewIDs.size() < preferredIDs.length; i++) {
+                previewIDs.add(rows.getJSONObject(i).getLong("id"));
+            }
+        }
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject game = rows.getJSONObject(i);
+            long id = game.getLong("id");
+            if (ids.contains(id) || previewIDs.contains(id)) {
+                records.add(new EditingRecord(game, ids.contains(id)));
+            }
+        }
+        List<Long> listedIDs = new ArrayList<>();
+        for (EditingRecord record : records) listedIDs.add(record.id);
+        Log.d(TAG, "수정 목록 ID " + listedIDs);
+        return records;
+    }
+
+    EditingRecord fetchEditingDetail(EditingRecord record) throws IOException, JSONException {
+        JSONObject game = new JSONObject(get("/api/new_games/" + record.id + "/"));
+        if (game.getLong("id") != record.id) throw new JSONException("Unexpected game ID");
+        return new EditingRecord(game, record.canWrite);
+    }
+
+    void updateGame(long id, JSONObject body) throws IOException, JSONException {
+        String token = writeToken(id);
+        request("/api/history/new/", "PUT", body, token);
+        invalidateRecentPage();
+    }
+
+    void deleteGame(long id) throws IOException, JSONException {
+        request("/api/new_games/" + id + "/", "DELETE", null, writeToken(id));
+        invalidateRecentPage();
+        registrations.remove(id);
+    }
+
+    private String writeToken(long id) throws IOException, JSONException {
+        for (JSONObject item : registrations.editableEntries()) {
+            if (item.getLong("game_id") == id) {
+                String token = item.getString("write_token");
+                if (!token.isEmpty()) return token;
+            }
+        }
+        throw new IOException("Missing or expired write token");
+    }
+
     boolean register(JSONObject body, int startingScore) throws IOException, JSONException {
         JSONObject receipt = new JSONObject(request("/api/history/new/", body));
         if (!"OK".equals(receipt.optString("message"))) throw new IOException("Registration rejected");
-        return registrations.save(receipt, body, startingScore);
+        boolean stored = registrations.save(receipt, body, startingScore);
+        invalidateRecentPage();
+        return stored;
     }
 
     private static String get(String path) throws IOException {
@@ -192,17 +331,23 @@ final class PlayerDirectory {
     }
 
     private static String request(String path, JSONObject body) throws IOException {
+        return request(path, body == null ? "GET" : "POST", body, null);
+    }
+
+    private static String request(String path, String method, JSONObject body, String writeToken) throws IOException {
         if (!NETWORK_ENABLED) throw new IOException("Mavely disabled during camera testing");
         String route = path.split("\\?", 2)[0];
-        String method = body == null ? "GET" : "POST";
         Log.d(TAG, "요청 " + method + " " + route);
         HttpURLConnection connection = (HttpURLConnection) new URL(API + path).openConnection();
+        if (route.startsWith("/api/new_games/")) connection.setUseCaches(false);
         connection.setConnectTimeout(5000);
         connection.setReadTimeout(5000);
         try {
+            connection.setRequestMethod(method);
+            connection.setRequestProperty("Accept", "application/json");
+            if (!"GET".equals(method)) connection.setInstanceFollowRedirects(false);
+            if (writeToken != null) connection.setRequestProperty("X-Game-Write-Token", writeToken);
             if (body != null) {
-                connection.setInstanceFollowRedirects(false);
-                connection.setRequestMethod(method);
                 connection.setDoOutput(true);
                 connection.setRequestProperty("Content-Type", "application/json");
                 byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);

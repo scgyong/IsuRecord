@@ -17,6 +17,7 @@ struct SeatBoardView: View {
 
     struct RegistrationControls {
         let openMavely: () -> Void
+        let openRecentEdits: () -> Void
         let settingsEnabled: Bool
         let openSettings: () -> Void
 
@@ -83,7 +84,11 @@ struct SeatBoardView: View {
             let lowerY = compact ? frames[1].maxY + 26 : frames[0].midY
 
             if let registrationControls {
-                registrationControls.mavelyButton
+                let layout = compact ? AnyLayout(HStackLayout(spacing: 4)) : AnyLayout(VStackLayout(spacing: 4))
+                layout {
+                    registrationControls.mavelyButton
+                    cornerButton("pencil", label: "최근 대국 수정", action: registrationControls.openRecentEdits)
+                }
                     .frame(maxWidth: compact ? frames[3].width : frames[2].minX)
                     .position(x: leftX, y: upperY)
                 registrationControls.settingsButton

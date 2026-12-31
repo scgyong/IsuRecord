@@ -84,6 +84,9 @@ public class MainActivity extends Activity {
     private int enteredNames;
     private int enteredScores;
     private int remainderSeat = -1;
+    private long editingGameID;
+    private boolean editingCanWrite;
+    private AlertDialog editingListDialog;
     private TextView totalLabel;
     private Button registerButton;
     private SharedPreferences settings;
@@ -123,6 +126,8 @@ public class MainActivity extends Activity {
             remainderSeat = state.getInt("remainderSeat", -1);
             enteredNames = state.getInt("enteredNames");
             enteredScores = state.getInt("enteredScores");
+            editingGameID = state.getLong("editingGameID");
+            editingCanWrite = state.getBoolean("editingCanWrite");
             for (int seat = 0; seat < names.length; seat++) {
                 try {
                     giftsBySeat.set(seat, PlayerExtrasDialog.readItems(new JSONArray(state.getString("gifts" + seat, "[]"))));
@@ -210,6 +215,257 @@ public class MainActivity extends Activity {
         button.setContentDescription("Mavely 열기");
         button.setOnClickListener(view -> showMavely());
         return button;
+    }
+
+    private View mavelyControls(boolean horizontal) {
+        LinearLayout controls = new LinearLayout(this);
+        controls.setOrientation(horizontal ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        controls.addView(mavelyButton(), dp(44), dp(44));
+        ImageButton edit = new ImageButton(this);
+        edit.setImageResource(android.R.drawable.ic_menu_edit);
+        edit.setColorFilter(Color.BLACK);
+        edit.setBackground(background(Color.WHITE, Color.TRANSPARENT, 10));
+        edit.setContentDescription("최근 대국 수정");
+        edit.setOnClickListener(view -> showEditingRecords());
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(44), dp(44));
+        if (horizontal) params.leftMargin = dp(4);
+        else params.topMargin = dp(4);
+        controls.addView(edit, params);
+        return controls;
+    }
+
+    private void showEditingRecords() {
+        showEditingRecords(null);
+    }
+
+    private void showEditingRecords(String notice) {
+        if (editingListDialog != null || pendingRegistration != null || reloadRequest != null) return;
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout rows = new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        rows.setPadding(dp(16), dp(8), dp(16), dp(8));
+        scroll.addView(rows);
+        rows.addView(label("최근 대국을 불러오는 중…", 15, false));
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("최근 대국").setMessage(notice)
+                .setView(scroll).setNegativeButton("닫기", null).create();
+        editingListDialog = dialog;
+        dialog.setOnDismissListener(ignored -> editingListDialog = null);
+        dialog.show();
+        boolean debug = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        directoryWorker.submit(() -> {
+            try {
+                List<PlayerDirectory.EditingRecord> records = directory.fetchEditingRecords(debug);
+                runOnUiThread(() -> {
+                    if (!dialog.isShowing() || isDestroyed()) return;
+                    drawEditingRecords(dialog, rows, records);
+                });
+            } catch (IOException | JSONException error) {
+                runOnUiThread(() -> {
+                    if (!dialog.isShowing() || isDestroyed()) return;
+                    rows.removeAllViews();
+                    rows.addView(label("최근 대국을 불러오지 못했어요.", 15, false));
+                });
+            }
+        });
+    }
+
+    private void drawEditingRecords(AlertDialog dialog, LinearLayout rows, List<PlayerDirectory.EditingRecord> records) {
+        rows.removeAllViews();
+        if (records.isEmpty()) rows.addView(label("수정할 수 있는 최근 대국이 없어요.", 15, false));
+        for (PlayerDirectory.EditingRecord record : records) {
+            JSONObject game = record.game;
+            rows.addView(label(game.optString("date") + " · #" + record.id, 14, true));
+            Integer[] order = {1, 2, 3, 4};
+            Arrays.sort(order, java.util.Comparator.comparingInt(index -> game.optInt("ranking_" + index, 5)));
+            for (int index : order) {
+                LinearLayout row = new LinearLayout(this);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                String player = game.optInt("ranking_" + index) + "위  " + game.optString("wind_" + index)
+                        + "  " + game.optString("name_" + index);
+                row.addView(label(player, 14, false), new LinearLayout.LayoutParams(0, dp(30), 1));
+                int rate = game.optInt("rate_" + index);
+                int starCount = game.optInt("star_" + index);
+                String points = (rate > 0 ? "+" : "") + numberFormat.format(rate);
+                row.addView(label(points, 13, false), -2, dp(30));
+                if (!game.isNull("uma_" + index)) {
+                    int uma = game.optInt("uma_" + index);
+                    TextView umaLabel = label((uma > 0 ? "+" : "") + numberFormat.format(uma), 13, false);
+                    umaLabel.setContentDescription("우마 " + uma);
+                    if (uma != 0) umaLabel.setTextColor(uma > 0 ? 0xFFB71C1C : 0xFF0D47A1);
+                    LinearLayout.LayoutParams umaParams = new LinearLayout.LayoutParams(-2, dp(30));
+                    umaParams.setMarginStart(dp(8));
+                    row.addView(umaLabel, umaParams);
+                }
+                if (starCount > 0) {
+                    LinearLayout.LayoutParams starParams = new LinearLayout.LayoutParams(-2, dp(30));
+                    starParams.setMarginStart(dp(8));
+                    row.addView(label("★" + starCount, 13, false), starParams);
+                }
+                rows.addView(row);
+            }
+            int deposit = game.optInt("deposit");
+            if (deposit > 0) rows.addView(label("공탁금: " + deposit, 14, false));
+            addEditingExtraRows(rows, game.optJSONArray("giftwinner_set"), "gift");
+            addEditingExtraRows(rows, game.optJSONArray("awardwinner_set"), "award");
+            LinearLayout actions = new LinearLayout(this);
+            String editTitle = liveRegistration ? "수정하기" : "가상 수정";
+            Button edit = control(editTitle, editTitle);
+            String deleteTitle = liveRegistration ? "삭제" : "가상 삭제";
+            Button delete = control(deleteTitle, deleteTitle);
+            boolean canDelete = !liveRegistration || record.canWrite;
+            delete.setEnabled(canDelete);
+            delete.setAlpha(canDelete ? 1f : 0.45f);
+            delete.setOnClickListener(view -> new AlertDialog.Builder(this).setTitle(deleteTitle + "하시겠습니까?")
+                    .setNegativeButton("아니요", null)
+                    .setPositiveButton("예", (confirm, which) -> deleteEditingRecord(dialog, rows, records, record, edit, delete))
+                    .show());
+            edit.setOnClickListener(view -> {
+                edit.setEnabled(false);
+                delete.setEnabled(false);
+                directoryWorker.submit(() -> {
+                    try {
+                        PlayerDirectory.EditingRecord detail = directory.fetchEditingDetail(record);
+                        runOnUiThread(() -> {
+                            if (!dialog.isShowing() || isDestroyed()) return;
+                            try {
+                                loadEditingRecord(detail);
+                                dialog.dismiss();
+                                render();
+                            } catch (JSONException | ArithmeticException error) {
+                                showEditingDetailError(edit, delete, canDelete);
+                            }
+                        });
+                    } catch (IOException | JSONException error) {
+                        runOnUiThread(() -> {
+                            if (dialog.isShowing() && !isDestroyed()) showEditingDetailError(edit, delete, canDelete);
+                        });
+                    }
+                });
+            });
+            actions.addView(edit, new LinearLayout.LayoutParams(0, dp(42), 1));
+            actions.addView(delete, new LinearLayout.LayoutParams(0, dp(42), 1));
+            rows.addView(actions);
+            if (liveRegistration && !record.canWrite) rows.addView(label("저장과 삭제에는 이 기기에 유효한 작성 토큰이 필요해요.", 12, false));
+            View spacer = new View(this);
+            rows.addView(spacer, -1, dp(14));
+        }
+    }
+
+    private void showEditingDetailError(Button edit, Button delete, boolean canDelete) {
+        edit.setEnabled(true);
+        delete.setEnabled(canDelete);
+        new AlertDialog.Builder(this).setTitle("기록을 열 수 없어요")
+                .setMessage("대국 상세 내용을 불러오지 못했어요.")
+                .setPositiveButton("확인", null).show();
+    }
+
+    private boolean isYakuman(JSONObject award) {
+        int id = award.optInt("id");
+        return "yakuman".equals(award.optString("why"))
+                || (id >= 4 && id <= 6) || (id >= 17 && id <= 29);
+    }
+
+    private void addEditingExtraRows(LinearLayout rows, JSONArray entries, String key) {
+        if (entries == null) return;
+        for (int i = 0; i < entries.length(); i++) {
+            JSONObject entry = entries.optJSONObject(i);
+            if (entry == null) continue;
+            JSONObject winner = entry.optJSONObject("winner");
+            JSONObject extra = entry.optJSONObject(key);
+            if (winner == null || extra == null) continue;
+            if ("gift".equals(key)) {
+                if ("cancelled".equals(entry.optString("status"))) continue;
+            } else {
+                if (!isYakuman(extra)) continue;
+            }
+            rows.addView(label(winner.optString("name") + ": " + extra.optString("name"), 14, false));
+        }
+    }
+
+    private void deleteEditingRecord(AlertDialog dialog, LinearLayout rows, List<PlayerDirectory.EditingRecord> records,
+                                     PlayerDirectory.EditingRecord record, Button edit, Button delete) {
+        if (!liveRegistration) {
+            Log.i("Mavely", "가상 삭제 DELETE /api/new_games/" + record.id + "/");
+            records.remove(record);
+            drawEditingRecords(dialog, rows, records);
+            return;
+        }
+        edit.setEnabled(false);
+        delete.setEnabled(false);
+        directoryWorker.submit(() -> {
+            try {
+                directory.deleteGame(record.id);
+                runOnUiThread(() -> {
+                    if (!dialog.isShowing() || isDestroyed()) return;
+                    records.remove(record);
+                    drawEditingRecords(dialog, rows, records);
+                });
+            } catch (IOException | JSONException error) {
+                runOnUiThread(() -> {
+                    if (!dialog.isShowing() || isDestroyed()) return;
+                    edit.setEnabled(true);
+                    delete.setEnabled(true);
+                    new AlertDialog.Builder(this).setTitle("삭제하지 못했어요")
+                            .setMessage("기록을 유지했습니다.").setPositiveButton("확인", null).show();
+                });
+            }
+        });
+    }
+
+    private void loadEditingRecord(PlayerDirectory.EditingRecord record) throws JSONException {
+        JSONObject game = record.game;
+        String[] loadedNames = new String[WINDS.length];
+        Integer[] loadedScores = new Integer[WINDS.length];
+        int[] loadedStars = new int[WINDS.length];
+        Set<String> seen = new HashSet<>();
+        for (int index = 1; index <= WINDS.length; index++) {
+            int wind = Arrays.asList(WINDS).indexOf(game.getString("wind_" + index));
+            if (wind < 0) throw new JSONException("Unknown wind");
+            int position = (east + wind) % WINDS.length;
+            String name = game.getString("name_" + index).trim();
+            if (loadedNames[position] != null || name.isEmpty() || !seen.add(name)) {
+                throw new JSONException("Invalid player");
+            }
+            loadedNames[position] = name;
+            loadedScores[position] = Math.addExact(STARTING_SCORE, game.getInt("rate_" + index));
+            loadedStars[position] = game.optInt("star_" + index);
+        }
+        int loadedDeposit = game.getInt("deposit");
+        List<List<PlayerExtrasDialog.Item>> loadedGifts = loadEditingExtras(game, loadedNames, "giftwinner_set", "gift");
+        List<List<PlayerExtrasDialog.Item>> loadedAwards = loadEditingExtras(game, loadedNames, "awardwinner_set", "award");
+        resetDraft();
+        System.arraycopy(loadedNames, 0, names, 0, names.length);
+        System.arraycopy(loadedScores, 0, scores, 0, scores.length);
+        System.arraycopy(loadedStars, 0, stars, 0, stars.length);
+        for (int position = 0; position < names.length; position++) {
+            giftsBySeat.set(position, loadedGifts.get(position));
+            yakumansBySeat.set(position, loadedAwards.get(position));
+        }
+        deposit = loadedDeposit;
+        editingGameID = record.id;
+        editingCanWrite = record.canWrite;
+        Log.d("Mavely", "수정 데이터 적용 ID " + record.id + " · 별 " + Arrays.toString(loadedStars)
+                + " · 후원 " + loadedGifts.stream().map(List::size).collect(java.util.stream.Collectors.toList())
+                + " · 역만 " + loadedAwards.stream().map(List::size).collect(java.util.stream.Collectors.toList()));
+        draftBaseline = draftFingerprint();
+    }
+
+    private List<List<PlayerExtrasDialog.Item>> loadEditingExtras(JSONObject game, String[] loadedNames,
+            String listKey, String itemKey) throws JSONException {
+        List<List<PlayerExtrasDialog.Item>> extras = emptyExtras();
+        JSONArray rows = game.optJSONArray(listKey);
+        if (rows == null) return extras;
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject row = rows.getJSONObject(i);
+            JSONObject item = row.optJSONObject(itemKey);
+            if (item == null) continue;
+            if ("gift".equals(itemKey) && "cancelled".equals(row.optString("status"))) continue;
+            if ("award".equals(itemKey) && !isYakuman(item)) continue;
+            int seat = Arrays.asList(loadedNames).indexOf(row.getJSONObject("winner").getString("name"));
+            if (seat < 0) throw new JSONException("Unknown winner");
+            extras.get(seat).add(new PlayerExtrasDialog.Item(item.getInt("id"), item.getString("name")));
+        }
+        return extras;
     }
 
     private void showMavely() {
@@ -400,6 +656,8 @@ public class MainActivity extends Activity {
         state.putInt("remainderSeat", remainderSeat);
         state.putInt("enteredNames", enteredNames);
         state.putInt("enteredScores", enteredScores);
+        state.putLong("editingGameID", editingGameID);
+        state.putBoolean("editingCanWrite", editingCanWrite);
         state.putString("lastRegisteredDraft", lastRegisteredDraft);
         state.putString("draftBaseline", draftBaseline);
         for (int seat = 0; seat < names.length; seat++) {
@@ -477,8 +735,8 @@ public class MainActivity extends Activity {
             totalRow.addView(totalLabel, new LinearLayout.LayoutParams(0, -1, 1));
             summary.addView(totalRow, -1, dp(40));
         }
-        String registerLabel = pendingRegistration != null ? "등록 중…"
-                : liveRegistration ? "Mavely에 등록" : "가상등록";
+        String registerLabel = pendingRegistration != null ? (editingGameID == 0 ? "등록 중…" : "수정 중…")
+                : editingGameID != 0 ? (liveRegistration ? "기록 수정" : "가상 수정 요청") : liveRegistration ? "Mavely에 등록" : "가상등록";
         registerButton = control(registerLabel, registerLabel);
         int[] enabledState = {android.R.attr.state_enabled};
         int[][] registerStates = {enabledState, {}};
@@ -491,7 +749,9 @@ public class MainActivity extends Activity {
                 registerStates, new int[]{Color.WHITE, TEAL}));
         registerButton.setOnClickListener(view -> register());
         summary.addView(registerButton, -1, dp(48));
-        if (liveRegistration && !PlayerDirectory.NETWORK_ENABLED) {
+        if (liveRegistration && editingGameID != 0 && !editingCanWrite) {
+            summary.addView(label("이 기기에 유효한 작성 토큰이 있어야 변경사항을 저장할 수 있어요.", 13, false));
+        } else if (liveRegistration && !PlayerDirectory.NETWORK_ENABLED) {
             summary.addView(label("카메라 테스트 중에는 실제등록이 꺼져 있어요.", 13, false));
         }
         updateScores();
@@ -508,7 +768,7 @@ public class MainActivity extends Activity {
         if (positions.length == 1) row.setPadding(dp(4), 0, dp(4), 0);
         // Matching side columns keep the cards the same width across all rows.
         boolean upper = positions.length == 1 && positions[0] == 2;
-        if (positions.length == 1) addCardSide(row, upper ? mavelyButton() : cameraButton(), dp(44), dp(44));
+        if (positions.length == 1) addCardSide(row, upper ? mavelyControls(false) : cameraButton(), dp(44), dp(upper ? 92 : 44));
         for (int position : positions) {
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -1, 1);
             params.setMargins(dp(4), dp(CARD_ROW_MARGIN), dp(4), dp(CARD_ROW_MARGIN));
@@ -551,7 +811,7 @@ public class MainActivity extends Activity {
         addInColumn(center, card(2), -1, cardHeight, 0);
         addInColumn(center, card(0), -1, cardHeight, cardHeight + gap);
         addInColumn(right, card(1), -1, cardHeight, sideTop);
-        addInColumn(left, mavelyButton(), dp(44), dp(44), (sideTop - dp(44)) / 2);
+        addInColumn(left, mavelyControls(true), dp(92), dp(44), (sideTop - dp(44)) / 2);
         addInColumn(right, registrationSettingsButton(), dp(44), dp(44), (sideTop - dp(44)) / 2);
         addInColumn(left, cameraButton(), dp(44), dp(44), controlTop);
         addInColumn(right, gameButtons(true), dp(92), dp(40), controlTop);
@@ -626,6 +886,8 @@ public class MainActivity extends Activity {
         yakumansBySeat.forEach(List::clear);
         deposit = 0;
         remainderSeat = -1;
+        editingGameID = 0;
+        editingCanWrite = false;
         enteredNames = 0;
         enteredScores = 0;
     }
@@ -922,6 +1184,7 @@ public class MainActivity extends Activity {
     }
 
     private void advancePicker(int seat, PlayerPickerPopup.Mode mode) {
+        if (editingGameID != 0) return;
         enteredNames |= 1 << seat;
         int next = nextUnenteredSeat(seat, enteredNames);
         if (next >= 0 && !isFinishing() && !isDestroyed()) showPicker(next, mode);
@@ -951,6 +1214,7 @@ public class MainActivity extends Activity {
             scores[seat] = value;
             if (usedRemainder) remainderSeat = seat;
             updateScores();
+            if (editingGameID != 0) return;
             enteredScores |= 1 << seat;
             int next = nextUnenteredSeat(seat, enteredScores);
             if (next >= 0 && !isFinishing() && !isDestroyed()) openScoreEditor(next);
@@ -1047,8 +1311,12 @@ public class MainActivity extends Activity {
             if (hasDuplicateName(seat)) return false;
         }
         return pendingRegistration == null && scoreEditor == null && reloadRequest == null
-                && (!liveRegistration || PlayerDirectory.NETWORK_ENABLED) && Integer.valueOf(REQUIRED_TOTAL).equals(total())
-                && !Arrays.stream(scores).allMatch(Integer.valueOf(STARTING_SCORE)::equals)
+                && (editingGameID != 0
+                    ? (!liveRegistration || (editingCanWrite && PlayerDirectory.NETWORK_ENABLED))
+                        && !draftFingerprint().equals(draftBaseline)
+                    : (!liveRegistration || PlayerDirectory.NETWORK_ENABLED)
+                        && !Arrays.stream(scores).allMatch(Integer.valueOf(STARTING_SCORE)::equals))
+                && Integer.valueOf(REQUIRED_TOTAL).equals(total())
                 && !draftFingerprint().equals(lastRegisteredDraft);
     }
 
@@ -1138,11 +1406,16 @@ public class MainActivity extends Activity {
             orderedNames.put(name);
             rates.put(scores[position] - STARTING_SCORE);
         }
+        final long gameID = editingGameID;
         JSONObject body = new JSONObject();
         try {
-            body.put("game_id", JSONObject.NULL);
-            body.put("date", ZonedDateTime.now(ZoneId.of("Asia/Seoul"))
-                    .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", java.util.Locale.ROOT)));
+            if (gameID == 0) {
+                body.put("game_id", JSONObject.NULL);
+                body.put("date", ZonedDateTime.now(ZoneId.of("Asia/Seoul"))
+                        .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", java.util.Locale.ROOT)));
+            } else {
+                body.put("game_id", gameID);
+            }
             body.put("deposit", deposit);
             body.put("winds", new JSONArray(Arrays.asList(WINDS)));
             body.put("names", orderedNames);
@@ -1163,20 +1436,33 @@ public class MainActivity extends Activity {
             }
             body.put("gifts", gifts);
             body.put("yakumans", yakumans);
-            if (!liveRegistration) Log.i("Mavely", "모의 등록 JSON\n" + body.toString(2));
+            if (!liveRegistration) {
+                String logTitle = gameID == 0 ? "모의 등록 JSON" : "가상 수정 PUT /api/history/new/ · ID " + gameID;
+                Log.i("Mavely", logTitle + "\n" + body.toString(2));
+            }
         } catch (JSONException error) {
             Log.e("Mavely", "등록 데이터 생성 실패", error);
             return;
         }
 
         if (!liveRegistration) {
-            finishRegistration("가상등록 성공", "서버 전송 없이 완료했어요. 등록 JSON은 Logcat에서 확인할 수 있어요.");
+            if (gameID == 0) {
+                finishRegistration("가상등록 성공", "등록 JSON은 Logcat에서 확인할 수 있어요.");
+            } else {
+                editingGameID = 0;
+                editingCanWrite = false;
+                finishRegistration("가상 수정 성공", "수정 JSON은 Logcat에서 확인할 수 있어요.");
+            }
             return;
         }
 
         PlayerDirectory registrationClient = directory;
         pendingRegistration = CompletableFuture.supplyAsync(() -> {
             try {
+                if (gameID != 0) {
+                    registrationClient.updateGame(gameID, body);
+                    return true;
+                }
                 return registrationClient.register(body, STARTING_SCORE);
             } catch (IOException | JSONException error) {
                 throw new java.util.concurrent.CompletionException(error);
@@ -1187,9 +1473,10 @@ public class MainActivity extends Activity {
     }
 
     private void observeRegistration(CompletableFuture<Boolean> registration) {
+        boolean updating = editingGameID != 0;
         registrationProgress = new AlertDialog.Builder(this)
-                .setTitle("등록 중…")
-                .setMessage("Mavely에 대국을 등록하고 있어요.")
+                .setTitle(updating ? "수정 중…" : "등록 중…")
+                .setMessage(updating ? "Mavely 기록을 수정하고 있어요." : "Mavely에 대국을 등록하고 있어요.")
                 .setCancelable(false)
                 .show();
         registration.whenComplete((receiptSaved, error) -> runOnUiThread(() -> {
@@ -1200,9 +1487,15 @@ public class MainActivity extends Activity {
             pendingRegistration = null;
             if (error != null) {
                 render();
-                new AlertDialog.Builder(this).setTitle("등록 실패")
+                new AlertDialog.Builder(this).setTitle(updating ? "수정 실패" : "등록 실패")
                         .setMessage("등록 결과를 확인할 수 없어요. 입력한 내용은 유지했어요.")
                         .setPositiveButton("확인", null).show();
+                return;
+            }
+            if (updating) {
+                editingGameID = 0;
+                editingCanWrite = false;
+                finishRegistration("수정 성공", "Mavely 기록을 수정했어요.");
                 return;
             }
             finishRegistration("등록 성공", receiptSaved ? "Mavely에 대국을 등록했어요."
@@ -1217,9 +1510,7 @@ public class MainActivity extends Activity {
         draftBaseline = lastRegisteredDraft;
         reloadLineups = null;
         render();
-        new AlertDialog.Builder(this).setTitle(title)
-                .setMessage(message)
-                .setPositiveButton("확인", null).show();
+        showEditingRecords(title + "\n" + message);
     }
 
     private Button control(String text, String description) {

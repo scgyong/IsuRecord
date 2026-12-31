@@ -111,6 +111,14 @@ final class RecentRegistrations {
         }
     }
 
+    void remove(long id) throws JSONException {
+        synchronized (LOCK) {
+            JSONObject entries = read();
+            entries.remove(Long.toString(id));
+            write(entries);
+        }
+    }
+
     private JSONObject read() throws JSONException {
         return new JSONObject(storage.getString(KEY, "{}"));
     }
@@ -131,7 +139,7 @@ final class RecentRegistrations {
         return changed;
     }
 
-    private static long serverTime(String value) {
+    static long serverTime(String value) {
         String normalized = value.replace(' ', 'T');
         try {
             return OffsetDateTime.parse(normalized).toInstant().toEpochMilli();

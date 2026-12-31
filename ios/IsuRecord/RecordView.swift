@@ -40,6 +40,9 @@ struct RecordView: View {
 
     @AppStorage("mavely.liveRegistration") private var liveRegistration = false
     @State private var settingsOpen = false
+    @State private var editingListOpen = false
+    @State private var editingListNotice: String?
+    @State private var editingRecord: MavelyClient.EditingRecord?
     @State private var mavelyOpen = false
     @State private var scoreScanOpen = false
     @State private var pendingLiveRegistration = false
@@ -106,6 +109,25 @@ struct RecordView: View {
                         }
                 }
                 .presentationDetents([.large])
+            }
+            .sheet(isPresented: $editingListOpen, onDismiss: { editingListNotice = nil }) {
+                if let client {
+                    RecentEditingList(client: client, liveRegistration: liveRegistration, notice: editingListNotice) { record in
+                        guard let loaded = record.game.editingDraft(from: draft) else {
+                            editingListOpen = false
+                            registrationNotice = RegistrationNotice(title: "기록을 열 수 없어요", message: "대국의 네 자리와 점수를 확인해 주세요.")
+                            return
+                        }
+                        editingListOpen = false
+                        print("[Mavely] 수정 데이터 적용 ID \(record.id) · 별 \(loaded.players.map(\.stars)) · 후원 \(loaded.players.map { $0.gifts.count }) · 역만 \(loaded.players.map { $0.yakumans.count })")
+                        draft = loaded
+                        draftBaseline = loaded
+                        lastRegisteredDraft = nil
+                        reloadedGameID = nil
+                        resetEntryProgress()
+                        editingRecord = record
+                    }
+                }
             }
             .sheet(isPresented: $settingsOpen) {
                 NavigationStack {
@@ -218,7 +240,8 @@ struct RecordView: View {
             compact: compact,
             adjustedSeat: adjustedSeat,
             adjustmentFlash: adjustmentFlash,
-            registrationControls: .init(openMavely: { mavelyOpen = true }, settingsEnabled: editor == nil && !isRegistering) {
+            registrationControls: .init(openMavely: { mavelyOpen = true },
+                                        openRecentEdits: { if client != nil { editingListOpen = true } }, settingsEnabled: editor == nil && !isRegistering) {
                 pendingLiveRegistration = liveRegistration
                 settingsOpen = true
             },
@@ -258,6 +281,7 @@ struct RecordView: View {
             reloadGames = []
             lastRegisteredDraft = nil
             draft.startNewGame()
+            editingRecord = nil
             resetEntryProgress()
             draftBaseline = draft
         }
@@ -289,6 +313,7 @@ struct RecordView: View {
                 namesByWind[wind] = name.trimmingCharacters(in: .whitespacesAndNewlines)
             }
             if let game, draft.startNewGame(with: namesByWind) {
+                editingRecord = nil
                 resetEntryProgress()
                 draftBaseline = draft
                 reloadGames = games
@@ -315,6 +340,7 @@ struct RecordView: View {
     }
 
     private func advanceEditor(after seat: Int, kind: SeatEditor.Kind) {
+        guard editingRecord == nil else { return }
         let completed: Set<Int>
         switch kind {
         case .name:
@@ -439,12 +465,17 @@ struct RecordView: View {
             Button {
                 Task { await registerGame() }
             } label: {
-                Text(isRegistering ? "등록 중…" : liveRegistration ? "Mavely에 등록" : "가상등록")
+                Text(isRegistering ? (editingRecord == nil ? "등록 중…" : "수정 중…")
+                     : editingRecord != nil ? (liveRegistration ? "기록 수정" : "가상 수정 요청") : liveRegistration ? "Mavely에 등록" : "가상등록")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .disabled(!canRegister)
-            if liveRegistration && !MavelyClient.networkEnabled {
+            if liveRegistration, let editingRecord, !editingRecord.canWrite {
+                Text("이 기기에 유효한 작성 토큰이 있어야 변경사항을 저장할 수 있어요.")
+                    .font(.footnote)
+                    .foregroundStyle(Color.black)
+            } else if liveRegistration && !MavelyClient.networkEnabled {
                 Text("카메라 테스트 중에는 실제등록이 꺼져 있어요.")
                     .font(.footnote)
                     .foregroundStyle(Color.black)
@@ -457,8 +488,9 @@ struct RecordView: View {
 
     private var canRegister: Bool {
         client != nil && !isRegistering && editor == nil && reloadID == nil && draft != lastRegisteredDraft
-            && (!liveRegistration || MavelyClient.networkEnabled)
-            && draft.duplicateNames.isEmpty && !draft.hasOnlyStartingScores && draft.total == GameDraft.requiredTotal
+            && (editingRecord.map { (!liveRegistration || ($0.canWrite && MavelyClient.networkEnabled)) && draft != draftBaseline }
+                ?? ((!liveRegistration || MavelyClient.networkEnabled) && !draft.hasOnlyStartingScores))
+            && draft.duplicateNames.isEmpty && draft.total == GameDraft.requiredTotal
     }
 
     @MainActor
@@ -469,31 +501,41 @@ struct RecordView: View {
 
         do {
             let submittedDraft = draft
-            let registration = try MavelyGameRegistration(draft: submittedDraft, playedAt: .now)
-            switch try await client.register(registration, live: liveRegistration) {
-            case .simulated:
-                registrationNotice = RegistrationNotice(
-                    title: "가상등록 성공",
-                    message: "서버 전송 없이 완료했어요. 등록 JSON은 Xcode 콘솔에서 확인할 수 있어요."
-                )
-            case .saved(let receiptStored):
-                registrationNotice = RegistrationNotice(
-                    title: "등록 성공",
-                    message: receiptStored ? "Mavely에 대국을 등록했어요."
+            let recordID = editingRecord?.id
+            let registration = try MavelyGameRegistration(draft: submittedDraft, playedAt: .now, gameID: recordID)
+            if let recordID {
+                if liveRegistration {
+                    try await client.update(registration, id: recordID)
+                    editingListNotice = "Mavely 기록을 수정했어요."
+                } else {
+                    let encoder = JSONEncoder()
+                    encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+                    let body = try encoder.encode(registration)
+                    print("[Mavely] 가상 수정 PUT /api/history/new/ · ID \(recordID)\n\(String(decoding: body, as: UTF8.self))")
+                    editingListNotice = "가상 수정 성공. 수정 JSON은 Xcode 콘솔에서 확인할 수 있어요."
+                }
+                editingRecord = nil
+            } else {
+                switch try await client.register(registration, live: liveRegistration) {
+                case .simulated:
+                    editingListNotice = "가상등록 성공. 등록 JSON은 Xcode 콘솔에서 확인할 수 있어요."
+                case .saved(let receiptStored):
+                    editingListNotice = receiptStored ? "Mavely에 대국을 등록했어요."
                         : "대국은 등록됐지만 수정에 필요한 정보는 저장하지 못했어요."
-                )
+                }
             }
             lastRegisteredDraft = submittedDraft
             enteredNames.removeAll()
             enteredScores.removeAll()
             draftBaseline = submittedDraft
             reloadedGameID = nil
+            editingListOpen = true
         } catch let error as MavelyGameRegistration.DraftError {
             registrationNotice = RegistrationNotice(title: "입력 확인", message: draftErrorMessage(error))
         } catch {
             registrationNotice = RegistrationNotice(
-                title: "등록 실패",
-                message: "등록 결과를 확인할 수 없어요. 입력한 내용은 유지했어요."
+                title: editingRecord == nil ? "등록 실패" : "수정 실패",
+                message: "처리 결과를 확인할 수 없어요. 입력한 내용은 유지했어요."
             )
         }
     }
@@ -514,6 +556,118 @@ struct RecordView: View {
     }
 
 
+}
+
+private struct RecentEditingList: View {
+    let client: MavelyClient
+    let liveRegistration: Bool
+    let notice: String?
+    let onEdit: (MavelyClient.EditingRecord) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var records: [MavelyClient.EditingRecord] = []
+    @State private var pendingDelete: MavelyClient.EditingRecord?
+    @State private var loading = true
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let notice { Text(notice).foregroundStyle(.secondary) }
+                if loading { ProgressView() }
+                if let error { Text(error).foregroundStyle(.secondary) }
+                if !loading && error == nil && records.isEmpty {
+                    Text("수정할 수 있는 최근 대국이 없어요.")
+                }
+                ForEach(records) { record in
+                    Section {
+                        ForEach(Array(record.game.seats.sorted { ($0.ranking ?? 5) < ($1.ranking ?? 5) }.enumerated()), id: \.offset) { _, seat in
+                            HStack {
+                                Text(seat.ranking.map { "\($0)위" } ?? "—")
+                                Text(seat.wind ?? "—")
+                                Text(seat.name ?? "—")
+                                Spacer()
+                                Text(seat.rate?.formatted(.number.sign(strategy: .always(includingZero: false))) ?? "—")
+                                    .monospacedDigit()
+                                if let uma = seat.uma {
+                                    Text(uma.formatted(.number.sign(strategy: .always(includingZero: false))))
+                                        .font(.caption)
+                                        .foregroundStyle(uma > 0 ? Color.red : uma < 0 ? Color.blue : Color.secondary)
+                                        .accessibilityLabel("우마 \(uma)")
+                                }
+                                if let stars = seat.stars, stars > 0 { Text("★\(stars)").font(.caption) }
+                            }
+                        }
+                        if let deposit = record.game.deposit, deposit > 0 {
+                            Text("공탁금: \(String(deposit))")
+                        }
+                        ForEach(Array(record.game.gifts.enumerated()), id: \.offset) { _, entry in
+                            if entry.status != "cancelled", let gift = entry.gift {
+                                Text("\(entry.winner.name): \(gift.name)")
+                            }
+                        }
+                        ForEach(Array(record.game.awards.enumerated()), id: \.offset) { _, entry in
+                            if let award = entry.award, award.isYakuman {
+                                Text("\(entry.winner.name): \(award.name)")
+                            }
+                        }
+                        HStack {
+                            Button(liveRegistration ? "수정하기" : "가상 수정") {
+                                loading = true
+                                error = nil
+                                Task {
+                                    defer { loading = false }
+                                    do { onEdit(try await client.fetchEditingDetail(for: record)) }
+                                    catch { self.error = "대국 상세 내용을 불러오지 못했어요." }
+                                }
+                            }
+                            Spacer()
+                            Button(liveRegistration ? "삭제" : "가상 삭제", role: .destructive) { pendingDelete = record }
+                                .disabled(liveRegistration && !record.canWrite)
+                        }
+                        .buttonStyle(.borderless)
+                        if liveRegistration && !record.canWrite { Text("저장과 삭제에는 이 기기에 유효한 작성 토큰이 필요해요.").font(.caption).foregroundStyle(.secondary) }
+                    } header: {
+                        Text("\(record.game.date ?? "날짜 미확인") · #\(record.id)")
+                    }
+                }
+            }
+            .disabled(loading)
+            .interactiveDismissDisabled(loading)
+            .navigationTitle("최근 대국")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("닫기") { dismiss() } }
+            }
+            .task {
+                defer { loading = false }
+                do { records = try await client.fetchEditingRecords() }
+                catch { self.error = "최근 대국을 불러오지 못했어요." }
+            }
+            .alert(liveRegistration ? "삭제하시겠습니까?" : "가상 삭제하시겠습니까?", isPresented: Binding(
+                get: { pendingDelete != nil },
+                set: { if !$0 { pendingDelete = nil } }
+            ), presenting: pendingDelete) { record in
+                Button("아니요", role: .cancel) {}
+                Button("예", role: .destructive) {
+                    loading = true
+                    error = nil
+                    Task {
+                        defer { loading = false }
+                        do {
+                            if liveRegistration {
+                                try await client.deleteGame(id: record.id)
+                            } else {
+                                print("[Mavely] 가상 삭제 DELETE /api/new_games/\(record.id)/")
+                            }
+                            records.removeAll { $0.id == record.id }
+                        } catch {
+                            self.error = "삭제하지 못했어요. 기록을 유지했습니다."
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 private struct MavelyWebView: UIViewRepresentable {

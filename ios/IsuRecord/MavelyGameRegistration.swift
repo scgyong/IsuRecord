@@ -9,6 +9,7 @@ struct MavelyGameRegistration: Encodable {
         case scoreOutOfRange(GameDraft.Wind)
     }
 
+    let gameID: Int?
     let date: String
     let deposit: Int
     let winds: [String]
@@ -20,7 +21,7 @@ struct MavelyGameRegistration: Encodable {
     private let gifts: [Gift]
     private let yakumans: [Yakuman]
 
-    init(draft: GameDraft, playedAt: Date) throws {
+    init(draft: GameDraft, playedAt: Date, gameID: Int? = nil) throws {
         let windOrder = GameDraft.Wind.allCases
         guard draft.players.count == windOrder.count else {
             throw DraftError.invalidSeatCount
@@ -58,6 +59,7 @@ struct MavelyGameRegistration: Encodable {
         formatter.timeZone = TimeZone(identifier: "Asia/Seoul")
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
 
+        self.gameID = gameID
         date = formatter.string(from: playedAt)
         deposit = draft.deposit
         winds = windOrder.map(\.rawValue)
@@ -75,8 +77,12 @@ struct MavelyGameRegistration: Encodable {
 
     func encode(to encoder: Encoder) throws {
         var fields = encoder.container(keyedBy: CodingKeys.self)
-        try fields.encodeNil(forKey: .gameID)
-        try fields.encode(date, forKey: .date)
+        if let gameID {
+            try fields.encode(gameID, forKey: .gameID)
+        } else {
+            try fields.encodeNil(forKey: .gameID)
+            try fields.encode(date, forKey: .date)
+        }
         try fields.encode(deposit, forKey: .deposit)
         try fields.encode(winds, forKey: .winds)
         try fields.encode(names, forKey: .names)
