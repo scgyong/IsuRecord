@@ -105,6 +105,7 @@ final class PlayerExtrasDialog extends SeatEditorWindow.EditorDialog {
         LinearLayout header = row();
         header.addView(createCancelButton(), dp(44), dp(44));
         TextView player = label(name);
+        player.setTextSize(22);
         player.setTypeface(null, android.graphics.Typeface.BOLD);
         player.setSingleLine();
         player.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -131,7 +132,16 @@ final class PlayerExtrasDialog extends SeatEditorWindow.EditorDialog {
             dismiss();
             onClose.save(gifts, yakumans, stars);
         });
-        footer.addView(apply, -2, dp(44));
+        boolean landscape = activity.getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        for (int i = 0; i < 2; i++) {
+            footer.addView(new View(activity), new LinearLayout.LayoutParams(0, 1, 1));
+        }
+        apply.setTextSize(ScoreEntryDialog.KEY_TEXT_SIZE);
+        LinearLayout.LayoutParams applyParams = new LinearLayout.LayoutParams(
+                0, dp(ScoreEntryDialog.keyRowHeight(landscape)), 1);
+        applyParams.setMargins(dp(2), 0, dp(2), 0);
+        footer.addView(apply, applyParams);
         layout.addView(footer, -1, -2);
         LinearLayout starRow = row();
         TextView starCount = label("별 " + stars);
@@ -163,7 +173,7 @@ final class PlayerExtrasDialog extends SeatEditorWindow.EditorDialog {
         search.addView(label("후원"), -2, -2);
         query = new EditText(activity);
         query.setHint("이름 검색");
-        query.setTextSize(15);
+        query.setTextSize(17);
         query.setSingleLine(true);
         query.setBackgroundColor(Color.TRANSPARENT);
         query.setPadding(dp(4), 0, dp(4), 0);
@@ -562,7 +572,7 @@ final class PlayerExtrasDialog extends SeatEditorWindow.EditorDialog {
     private TextView label(String text) {
         TextView label = new TextView(activity);
         label.setText(text);
-        label.setTextSize(16);
+        label.setTextSize(18);
         return label;
     }
 

@@ -18,6 +18,7 @@ struct PlayerPickerPopover: View {
     @State private var names: [String] = []
     @State private var recent: [String] = []
     @State private var dates: [String: String] = [:]
+    @State private var knownDates: [String: String] = [:]
     @State private var loaded = false
     @State private var speech = PlayerSpeechInput()
     @State private var voiceAttempt: UUID? = UUID()
@@ -31,36 +32,43 @@ struct PlayerPickerPopover: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             header
+            searchRow
             if !loaded {
-                ProgressView().frame(maxWidth: .infinity, minHeight: 176)
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if candidates.isEmpty {
                 Text("표시할 작사가 없어요").foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 176)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(candidates, id: \.self) { name in
                             Button { onChoose(name) } label: {
-                                Text(name)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .frame(minHeight: 44)
-                                    .contentShape(Rectangle())
+                                HStack(spacing: 8) {
+                                    Text(name).font(.title3)
+                                    Spacer(minLength: 0)
+                                    if let date = dates[name] ?? knownDates[name] {
+                                        Text(date)
+                                            .font(.footnote.monospacedDigit())
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
                             Divider()
                         }
                     }
                 }
-                .frame(height: 176)
-            }
-            if currentMode == .search {
-                TextField("이름 또는 초성 검색", text: $query)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($focused)
+                .scrollDismissesKeyboard(.interactively)
             }
         }
         .padding(12)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onChange(of: focused) { _, active in
+            if active && currentMode != .search { openSearch() }
+        }
         .task { await loadDirectory() }
         .task(id: voiceAttempt) {
             guard voiceAttempt != nil, currentMode == .voice, let client else { return }
@@ -83,6 +91,7 @@ struct PlayerPickerPopover: View {
                 }
                 try Task.checkCancellation()
                 dates = found
+                knownDates = await client.cachedPlayerDates()
             } catch {}
         }
         .onDisappear { speech.stop() }
@@ -96,22 +105,11 @@ struct PlayerPickerPopover: View {
                 HStack(spacing: 5) {
                     if let wind { SeatWindBadge(wind: wind) }
                     Text(pickerTitle)
-                        .font(.headline)
+                        .font(.title3.weight(.semibold))
                         .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
 
-                Button {
-                    speech.stop()
-                    voiceAttempt = nil
-                    query = ""
-                    modeOverride = .search
-                    focused = true
-                } label: {
-                    Image(systemName: "magnifyingglass")
-                        .frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("이름 또는 초성으로 검색")
                 SeatEditorMicrophoneButton(listening: speech.listening, label: "음성 인식 시작") {
                     if speech.listening {
                         speech.finishSpeaking()
@@ -123,17 +121,59 @@ struct PlayerPickerPopover: View {
                 }
             }
             .buttonStyle(.plain)
-            if currentMode == .voice {
-                if !speech.transcript.isEmpty {
-                    Text(speech.transcript)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(.teal)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
-                }
-                if let message = speech.message { Text(message).font(.footnote).foregroundStyle(.secondary) }
+            if currentMode == .voice, let message = speech.message {
+                Text(message).font(.footnote).foregroundStyle(.secondary)
             }
         }
+    }
+
+    private var searchRow: some View {
+        HStack(spacing: 6) {
+            Button(action: openSearch) {
+                Image(systemName: currentMode == .voice && speech.listening ? "waveform" : "magnifyingglass")
+                    .foregroundStyle(Color.teal)
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("이름 또는 초성으로 검색")
+            TextField("이름 또는 초성 검색", text: Binding(
+                get: { currentMode == .voice ? speech.transcript : query },
+                set: { query = $0 }
+            ))
+            .font(.body)
+            .foregroundStyle(currentMode == .voice ? Color.teal : Color.primary)
+            .textFieldStyle(.plain)
+            .focused($focused)
+            .frame(minHeight: 44)
+
+            Button(action: clearSearch) {
+                Image(systemName: "xmark.circle.fill")
+                    .foregroundStyle(.secondary)
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("검색 지우기 및 키보드 닫기")
+        }
+        .padding(.vertical, 4)
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func clearSearch() {
+        focused = false
+        voiceAttempt = nil
+        speech.stop()
+        query = ""
+        modeOverride = .recent
+    }
+
+    private func openSearch() {
+        if currentMode == .voice {
+            query = speech.transcript
+            speech.stop()
+            voiceAttempt = nil
+        }
+        modeOverride = .search
+        focused = true
     }
 
     private var pickerTitle: String {
@@ -216,11 +256,13 @@ struct PlayerPickerPopover: View {
             return
         }
         let cached = await client.cachedPlayerDirectory()
+        knownDates = await client.cachedPlayerDates()
         updateDirectory(names: cached.names, recent: cached.recent)
         async let members = try? client.fetchMembers()
         async let games = try? client.fetchRecentGames()
         let (updatedMembers, updatedGames) = await (members, games)
         guard !Task.isCancelled else { return }
+        knownDates = await client.cachedPlayerDates()
         updateDirectory(
             names: updatedMembers?.map(\.name) ?? cached.names,
             recent: updatedGames?.flatMap(\.seats).compactMap(\.name) ?? cached.recent

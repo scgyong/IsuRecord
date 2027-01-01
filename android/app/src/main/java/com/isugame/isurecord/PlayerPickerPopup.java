@@ -92,6 +92,7 @@ final class PlayerPickerPopup {
 
         content = new LinearLayout(activity);
         content.setOrientation(LinearLayout.VERTICAL);
+        content.setFocusableInTouchMode(true);
         content.setPadding(dp(12), dp(8), dp(12), dp(8));
         LinearLayout header = new LinearLayout(activity);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -99,6 +100,7 @@ final class PlayerPickerPopup {
         header.addView(cancelButton, dp(44), dp(44));
         microphone = SeatEditorWindow.microphoneButton(activity);
         status = new TextView(activity);
+        status.setTextSize(18);
         status.setGravity(Gravity.CENTER);
         status.setPadding(dp(6), 0, 0, 0);
         LinearLayout title = new LinearLayout(activity);
@@ -106,29 +108,49 @@ final class PlayerPickerPopup {
         title.addView(SeatEditorWindow.windBadge(activity, wind));
         title.addView(status, -2, dp(44));
         header.addView(title, new LinearLayout.LayoutParams(0, dp(44), 1));
-        action = headerButton();
-        header.addView(action, dp(44), dp(44));
         header.addView(microphone, dp(44), dp(44));
         content.addView(header);
+        LinearLayout searchRow = new LinearLayout(activity);
+        searchRow.setGravity(Gravity.CENTER_VERTICAL);
+        action = headerButton();
+        action.setOnClickListener(view -> openSearch());
+        searchRow.addView(action, dp(44), dp(44));
+        search = new EditText(activity);
+        search.setSingleLine(true);
+        search.setHint("이름 또는 초성 검색");
+        search.setTextSize(17);
+        search.setMinHeight(dp(52));
+        search.setOnClickListener(view -> {
+            if (mode != Mode.SEARCH) openSearch();
+        });
+        search.setOnFocusChangeListener((view, focused) -> {
+            if (focused && mode != Mode.SEARCH && windowIsShowing()) openSearch();
+        });
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if (mode == Mode.SEARCH) update();
+            }
+            @Override public void afterTextChanged(Editable s) {}
+        });
+        searchRow.addView(search, new LinearLayout.LayoutParams(0, -2, 1));
+        ImageButton clear = headerButton();
+        clear.setImageResource(android.R.drawable.ic_menu_close_clear_cancel);
+        clear.setContentDescription("검색 지우기 및 키보드 닫기");
+        clear.setOnClickListener(view -> clearSearch());
+        searchRow.addView(clear, dp(44), dp(44));
+        content.addView(searchRow);
         transcript = new TextView(activity);
         transcript.setGravity(Gravity.CENTER);
         transcript.setTextColor(0xFF146653);
         content.addView(transcript);
+
         ScrollView scroll = new ScrollView(activity);
         rows = new LinearLayout(activity);
         rows.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(rows);
         content.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-        search = new EditText(activity);
-        search.setSingleLine(true);
-        search.setHint("이름 또는 초성 검색");
-        search.setTextSize(15);
-        search.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { update(); }
-            @Override public void afterTextChanged(Editable s) {}
-        });
-        content.addView(search);
+        content.requestFocus();
         View bubble = SeatEditorWindow.wrap(content, seatPosition);
         window = new PopupWindow(bubble, 0, 0, true) {
             @Override public void dismiss() {
@@ -157,7 +179,7 @@ final class PlayerPickerPopup {
     void show() {
         window.setInputMethodMode(mode == Mode.SEARCH
                 ? PopupWindow.INPUT_METHOD_NEEDED : PopupWindow.INPUT_METHOD_NOT_NEEDED);
-        search.setVisibility(mode == Mode.SEARCH ? View.VISIBLE : View.GONE);
+        search.setShowSoftInputOnFocus(mode == Mode.SEARCH);
         Rect position = SeatEditorWindow.popupBounds(anchor);
         displayedBounds = position;
         window.setWidth(position.width());
@@ -204,11 +226,27 @@ final class PlayerPickerPopup {
         else { voiceMessage = "마이크 권한이 필요해요"; update(); }
     }
 
+    private boolean windowIsShowing() {
+        return window != null && window.isShowing();
+    }
+
+    private void clearSearch() {
+        stopVoice();
+        activity.getSystemService(InputMethodManager.class).hideSoftInputFromWindow(search.getWindowToken(), 0);
+        content.requestFocus();
+        mode = Mode.RECENT;
+        search.setShowSoftInputOnFocus(false);
+        search.setText("");
+        window.setInputMethodMode(PopupWindow.INPUT_METHOD_NOT_NEEDED);
+        window.update();
+        reposition();
+        update();
+    }
+
     private void openSearch() {
         stopVoice();
         mode = Mode.SEARCH;
-        search.setText("");
-        search.setVisibility(View.VISIBLE);
+        search.setShowSoftInputOnFocus(true);
         window.setInputMethodMode(PopupWindow.INPUT_METHOD_NEEDED);
         window.update();
         reposition();
@@ -231,8 +269,8 @@ final class PlayerPickerPopup {
         transcripts = Collections.emptyList();
         voiceMessage = null;
         activity.getSystemService(InputMethodManager.class).hideSoftInputFromWindow(search.getWindowToken(), 0);
-        search.clearFocus();
-        search.setVisibility(View.GONE);
+        content.requestFocus();
+        search.setShowSoftInputOnFocus(false);
         window.setInputMethodMode(PopupWindow.INPUT_METHOD_NOT_NEEDED);
         window.update();
         reposition();
@@ -258,7 +296,14 @@ final class PlayerPickerPopup {
             @Override public void onBeginningOfSpeech() { if (recognizer == active) logVoice("speech_started"); }
             @Override public void onRmsChanged(float rmsdB) {}
             @Override public void onBufferReceived(byte[] buffer) {}
-            @Override public void onEndOfSpeech() { if (recognizer == active) logVoice("speech_ended"); }
+            @Override public void onEndOfSpeech() {
+                if (recognizer != active) return;
+                logVoice("speech_ended");
+                if (listening) {
+                    listening = false;
+                    awaitVoiceResult(active);
+                }
+            }
             @Override public void onEvent(int eventType, Bundle params) {}
             @Override public void onError(int error) {
                 if (recognizer != active) return;
@@ -303,6 +348,10 @@ final class PlayerPickerPopup {
         listening = false;
         logVoice("stop_requested");
         active.stopListening();
+        awaitVoiceResult(active);
+    }
+
+    private void awaitVoiceResult(SpeechRecognizer active) {
         update();
         content.postDelayed(() -> {
             if (recognizer != active) return;
@@ -345,12 +394,14 @@ final class PlayerPickerPopup {
             if (listening) finishVoice();
             else startVoice();
         });
-        action.setImageResource(android.R.drawable.ic_menu_search);
+        boolean voiceMode = mode == Mode.VOICE;
+        action.setImageResource(voiceMode && listening ? R.drawable.ic_voice_waveform : android.R.drawable.ic_menu_search);
         action.setContentDescription("이름 또는 초성으로 검색");
-        action.setOnClickListener(view -> openSearch());
-        String message = mode == Mode.VOICE
-                ? (voiceMessage != null ? voiceMessage : transcripts.isEmpty() ? "" : transcripts.get(0))
-                : "";
+        if (voiceMode) {
+            String recognized = transcripts.isEmpty() ? "" : transcripts.get(0);
+            if (!recognized.contentEquals(search.getText())) search.setText(recognized);
+        }
+        String message = voiceMode && voiceMessage != null ? voiceMessage : "";
         transcript.setText(message);
         transcript.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
 
@@ -389,11 +440,24 @@ final class PlayerPickerPopup {
             empty.setText("표시할 작사가 없어요");
             rows.addView(empty);
         }
+        Map<String, String> knownDates = directory.knownDates(candidates);
         for (String name : candidates) {
-            TextView row = new TextView(activity);
-            row.setText(name);
+            LinearLayout row = new LinearLayout(activity);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setMinHeight(dp(44));
+            row.setMinimumHeight(dp(44));
+            TextView player = new TextView(activity);
+            player.setText(name);
+            player.setTextSize(18);
+            row.addView(player, new LinearLayout.LayoutParams(0, -2, 1));
+            String date = knownDates.get(name);
+            if (date != null) {
+                TextView lastPlayed = new TextView(activity);
+                lastPlayed.setText(date);
+                lastPlayed.setTextSize(13);
+                lastPlayed.setGravity(Gravity.END);
+                lastPlayed.setPadding(dp(8), 0, 0, 0);
+                row.addView(lastPlayed, -2, -2);
+            }
             row.setOnClickListener(view -> {
                 if (mode == Mode.VOICE && voiceAttempt != 0) logVoice("candidate_selected");
                 afterSelection = () -> onChoose.accept(name);

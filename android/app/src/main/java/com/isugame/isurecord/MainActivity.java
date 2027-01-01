@@ -38,6 +38,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 import android.widget.LinearLayout;
+import android.widget.PopupWindow;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import java.text.NumberFormat;
@@ -94,7 +95,9 @@ public class MainActivity extends Activity {
     private CompletableFuture<Boolean> pendingRegistration;
     private String lastRegisteredDraft;
     private Object reloadRequest;
-    private JSONArray reloadLineups;
+    private List<PlayerDirectory.RecentLineup> reloadLineups;
+    private Button reloadButton;
+    private PopupWindow reloadTimestampPopup;
     private int reloadIndex;
     private String draftBaseline;
     private AlertDialog registrationProgress;
@@ -223,6 +226,8 @@ public class MainActivity extends Activity {
         controls.addView(mavelyButton(), dp(44), dp(44));
         ImageButton edit = new ImageButton(this);
         edit.setImageResource(android.R.drawable.ic_menu_edit);
+        edit.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        edit.setPadding(dp(10), dp(10), dp(10), dp(10));
         edit.setColorFilter(Color.BLACK);
         edit.setBackground(background(Color.WHITE, Color.TRANSPARENT, 10));
         edit.setContentDescription("최근 대국 수정");
@@ -235,10 +240,10 @@ public class MainActivity extends Activity {
     }
 
     private void showEditingRecords() {
-        showEditingRecords(null);
+        showEditingRecords(null, false);
     }
 
-    private void showEditingRecords(String notice) {
+    private void showEditingRecords(String notice, boolean startNewGameOnClose) {
         if (editingListDialog != null || pendingRegistration != null || reloadRequest != null) return;
         ScrollView scroll = new ScrollView(this);
         LinearLayout rows = new LinearLayout(this);
@@ -249,7 +254,13 @@ public class MainActivity extends Activity {
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("최근 대국").setMessage(notice)
                 .setView(scroll).setNegativeButton("닫기", null).create();
         editingListDialog = dialog;
-        dialog.setOnDismissListener(ignored -> editingListDialog = null);
+        dialog.setOnDismissListener(ignored -> {
+            editingListDialog = null;
+            if (startNewGameOnClose && editingGameID == 0 && !isChangingConfigurations()
+                    && !isFinishing() && !isDestroyed()) {
+                beginNewGame(false);
+            }
+        });
         dialog.show();
         boolean debug = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         directoryWorker.submit(() -> {
@@ -610,6 +621,7 @@ public class MainActivity extends Activity {
     protected void onStop() {
         if (picker != null) picker.dismiss();
         if (scoreScanDialog != null) scoreScanDialog.suspendCapture();
+        dismissReloadTimestamp();
         super.onStop();
     }
 
@@ -703,11 +715,11 @@ public class MainActivity extends Activity {
 
         LinearLayout depositRow = new LinearLayout(this);
         if (landscape) {
-            summary.addView(label("공탁금", 16, false), -1, dp(28));
+            summary.addView(label("공탁금", 18, false), -1, dp(28));
             depositRow.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         } else {
             depositRow.setGravity(Gravity.CENTER_VERTICAL);
-            depositRow.addView(label("공탁금", 16, false), new LinearLayout.LayoutParams(0, dp(48), 1));
+            depositRow.addView(label("공탁금", 18, false), new LinearLayout.LayoutParams(0, dp(48), 1));
         }
         Button minus = control("−", "공탁금 1,000점 빼기");
         minus.setEnabled(deposit > 0);
@@ -726,12 +738,12 @@ public class MainActivity extends Activity {
         totalLabel = label("", 16, true);
         totalLabel.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         if (landscape) {
-            summary.addView(label("점수 합계", 16, false), -1, dp(28));
+            summary.addView(label("점수 합계", 18, false), -1, dp(28));
             summary.addView(totalLabel, -1, dp(30));
         } else {
             LinearLayout totalRow = new LinearLayout(this);
             totalRow.setGravity(Gravity.CENTER_VERTICAL);
-            totalRow.addView(label("점수 합계", 16, false), -2, -1);
+            totalRow.addView(label("점수 합계", 18, false), -2, -1);
             totalRow.addView(totalLabel, new LinearLayout.LayoutParams(0, -1, 1));
             summary.addView(totalRow, -1, dp(40));
         }
@@ -799,8 +811,10 @@ public class MainActivity extends Activity {
                 Math.min((landscapeBoardHeight - gap) / 2,
                         (landscapeBoardHeight - gap * 2 - dp(44)) * 2 / 3));
         int sideTop = (cardHeight + gap) / 2;
-        int controlTop = sideTop + cardHeight + gap;
-        int height = Math.max(2 * cardHeight + gap, controlTop + dp(44));
+        int controlHeight = dp(44);
+        int sideBottom = sideTop + cardHeight;
+        int height = Math.max(2 * cardHeight + gap, sideBottom + gap + controlHeight);
+        int controlTop = sideBottom + (height - sideBottom - controlHeight) / 2;
         LinearLayout columns = new LinearLayout(this);
         board.addView(columns, -1, height);
         FrameLayout left = landscapeColumn(columns);
@@ -813,8 +827,8 @@ public class MainActivity extends Activity {
         addInColumn(right, card(1), -1, cardHeight, sideTop);
         addInColumn(left, mavelyControls(true), dp(92), dp(44), (sideTop - dp(44)) / 2);
         addInColumn(right, registrationSettingsButton(), dp(44), dp(44), (sideTop - dp(44)) / 2);
-        addInColumn(left, cameraButton(), dp(44), dp(44), controlTop);
-        addInColumn(right, gameButtons(true), dp(92), dp(40), controlTop);
+        addInColumn(left, cameraButton(), dp(44), controlHeight, controlTop);
+        addInColumn(right, gameButtons(true), dp(92), controlHeight, controlTop);
     }
 
     private FrameLayout landscapeColumn(LinearLayout columns) {
@@ -834,7 +848,9 @@ public class MainActivity extends Activity {
     private LinearLayout gameButtons(boolean horizontal) {
         LinearLayout buttons = new LinearLayout(this);
         buttons.setOrientation(horizontal ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        if (horizontal) buttons.setGravity(Gravity.CENTER_VERTICAL);
         Button reload = control("↻", "최근 대국 작사 불러오기");
+        reloadButton = reload;
         reload.setTextSize(21);
         reload.setBackground(background(Color.WHITE, Color.TRANSPARENT, 10));
         reload.setEnabled(reloadRequest == null && PlayerDirectory.NETWORK_ENABLED);
@@ -876,6 +892,7 @@ public class MainActivity extends Activity {
     }
 
     private void resetDraft() {
+        dismissReloadTimestamp();
         reloadRequest = null;
         reloadLineups = null;
         lastRegisteredDraft = null;
@@ -1076,7 +1093,7 @@ public class MainActivity extends Activity {
         top.setGravity(Gravity.CENTER_VERTICAL);
         int windIndex = (position - east + WINDS.length) % WINDS.length;
         String wind = WINDS[windIndex];
-        TextView direction = label(wind, 16, true);
+        TextView direction = label(wind, 18, true);
         direction.setGravity(Gravity.CENTER);
         direction.setTextColor(position == east ? Color.WHITE : TEAL);
         direction.setBackground(background(position == east ? TEAL : Color.WHITE, TEAL, 6));
@@ -1101,7 +1118,7 @@ public class MainActivity extends Activity {
         microphone.setOnClickListener(view -> showPicker(position, PlayerPickerPopup.Mode.VOICE));
         nameRow.addView(microphone, dp(44), dp(CARD_CONTROL_HEIGHT));
 
-        TextView name = label(names[position].isEmpty() ? SEAT_NAMES[windIndex] : names[position], 14, false);
+        TextView name = label(names[position].isEmpty() ? SEAT_NAMES[windIndex] : names[position], 18, true);
         name.setTextColor(TEAL);
         name.setGravity(Gravity.CENTER);
         name.setSingleLine();
@@ -1117,11 +1134,11 @@ public class MainActivity extends Activity {
         extras.setGravity(Gravity.CENTER_VERTICAL);
         extras.setPadding(dp(5), 0, dp(5), 0);
         String starLabel = "별 " + stars[position];
-        TextView starCount = label(starLabel, 12, true);
+        TextView starCount = label(starLabel, 14, true);
         starCount.setTextColor(TEAL);
         starCount.setSingleLine();
         extras.addView(starCount, -2, -1);
-        TextView extrasCount = label(extrasLabel, 12, true);
+        TextView extrasCount = label(extrasLabel, 14, true);
         extrasCount.setTextColor(TEAL);
         extrasCount.setSingleLine();
         extrasCount.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -1326,13 +1343,13 @@ public class MainActivity extends Activity {
         String originalDraft = draftFingerprint();
         reloadRequest = request;
         if (reloadLineups != null && originalDraft.equals(draftBaseline)) {
-            finishReload(request, originalDraft, reloadLineups, (reloadIndex + 1) % reloadLineups.length());
+            finishReload(request, originalDraft, reloadLineups, (reloadIndex + 1) % reloadLineups.size());
             return;
         }
         render();
         directoryWorker.submit(() -> {
             try {
-                JSONArray lineups = directory.fetchRecentSeats();
+                List<PlayerDirectory.RecentLineup> lineups = directory.fetchRecentSeats();
                 runOnUiThread(() -> finishReload(request, originalDraft, lineups, 0));
             } catch (IOException | JSONException error) {
                 Log.w("Mavely", "최근 대국 작사 불러오기 실패: " + error.getClass().getSimpleName());
@@ -1341,13 +1358,14 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void finishReload(Object request, String originalDraft, JSONArray lineups, int index) {
+    private void finishReload(Object request, String originalDraft, List<PlayerDirectory.RecentLineup> lineups, int index) {
         if (reloadRequest != request || isFinishing() || isDestroyed()) return;
         reloadRequest = null;
         boolean available = scoreEditor == null && scoreScanDialog == null
                 && extrasDialog == null && draftFingerprint().equals(originalDraft);
-        JSONObject lineup = lineups == null ? null : lineups.optJSONObject(index);
-        if (available && lineup != null && loadNames(lineup)) {
+        PlayerDirectory.RecentLineup lineup = lineups != null && index < lineups.size() ? lineups.get(index) : null;
+        boolean loaded = available && lineup != null && loadNames(lineup.names);
+        if (loaded) {
             reloadLineups = lineups;
             reloadIndex = index;
             draftBaseline = draftFingerprint();
@@ -1358,6 +1376,49 @@ public class MainActivity extends Activity {
                     .setPositiveButton("확인", null).show();
         }
         render();
+        if (loaded && lineup.time != null && reloadButton != null) {
+            Button anchor = reloadButton;
+            anchor.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                @Override public void onLayoutChange(View view, int left, int top, int right, int bottom,
+                        int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                    view.removeOnLayoutChangeListener(this);
+                    if (reloadButton == anchor && anchor.isAttachedToWindow() && hasWindowFocus()) {
+                        showReloadTimestamp(anchor, lineup.time);
+                    }
+                }
+            });
+        }
+    }
+
+    private void showReloadTimestamp(Button anchor, String time) {
+        dismissReloadTimestamp();
+        TextView message = label(time, 14, true);
+        message.setTextColor(Color.WHITE);
+        message.setPadding(dp(10), dp(6), dp(10), dp(6));
+        message.setBackground(background(0xD9000000, Color.TRANSPARENT, 8));
+        int unspecified = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+        message.measure(unspecified, unspecified);
+        PopupWindow popup = new PopupWindow(message, message.getMeasuredWidth(), message.getMeasuredHeight(), false);
+        popup.setTouchable(false);
+        popup.setAnimationStyle(0);
+        reloadTimestampPopup = popup;
+        popup.showAsDropDown(anchor, (anchor.getWidth() - message.getMeasuredWidth()) / 2,
+                -anchor.getHeight() - message.getMeasuredHeight() - dp(6));
+        message.postDelayed(() -> {
+            if (reloadTimestampPopup != popup) return;
+            message.animate().alpha(0f).setDuration(1000)
+                    .setInterpolator(new android.view.animation.LinearInterpolator())
+                    .withEndAction(() -> {
+                        if (reloadTimestampPopup == popup) dismissReloadTimestamp();
+                    }).start();
+        }, 2000);
+    }
+
+    private void dismissReloadTimestamp() {
+        if (reloadTimestampPopup == null) return;
+        PopupWindow popup = reloadTimestampPopup;
+        reloadTimestampPopup = null;
+        popup.dismiss();
     }
 
     private boolean loadNames(JSONObject latest) {
@@ -1510,7 +1571,7 @@ public class MainActivity extends Activity {
         draftBaseline = lastRegisteredDraft;
         reloadLineups = null;
         render();
-        showEditingRecords(title + "\n" + message);
+        showEditingRecords(title + "\n" + message, true);
     }
 
     private Button control(String text, String description) {

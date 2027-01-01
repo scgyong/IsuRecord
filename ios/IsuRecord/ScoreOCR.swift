@@ -1,6 +1,5 @@
 import CoreGraphics
 import Foundation
-import Vision
 
 enum ScoreTable: String, CaseIterable, Identifiable, Sendable {
     case rex = "REX-III"
@@ -9,26 +8,32 @@ enum ScoreTable: String, CaseIterable, Identifiable, Sendable {
 
     var id: Self { self }
 
-    // Top-left coordinates in the oriented image. Physical order: near, right, far, left.
-    static let guides = [
-        CGRect(x: 0.32, y: 0.53, width: 0.36, height: 0.25),
-        CGRect(x: 0.69, y: 0.36, width: 0.29, height: 0.28),
-        CGRect(x: 0.32, y: 0.20, width: 0.36, height: 0.29),
-        CGRect(x: 0.02, y: 0.36, width: 0.29, height: 0.28)
-    ]
+    // Internal search zones in the corrected strip allow some drift from the live guide.
+    var guides: [CGRect] {
+        guard self != .jpColor else { return [] }
+        return (0..<4).map { scorePanelGuide(self == .rex ? 1 : 0, Int32($0)).cgRect }
+    }
 
     func score(from text: String) -> Int? {
         let normalized = text.replacingOccurrences(of: "−", with: "-")
             .replacingOccurrences(of: ",", with: "")
             .filter { !$0.isWhitespace }
-        let digits = normalized.hasPrefix("-") ? normalized.dropFirst() : normalized[...]
-        let minimumLength = self == .jpColor ? 3 : self == .rex ? 4 : 1
+        let negative = normalized.hasPrefix("-")
+        let digits = negative ? normalized.dropFirst() : normalized[...]
+        // REX may use one display position for the sign instead of a leading zero.
+        let minimumLength = self == .jpColor ? 3 : self == .rex ? (negative ? 3 : 4) : 1
         let maximumLength = self == .jpColor ? 6 : 4
         guard (minimumLength...maximumLength).contains(digits.count),
               digits.utf8.allSatisfy({ (48...57).contains($0) }),
               let value = Int(normalized) else { return nil }
         let score = self == .jpColor ? value : value * 100
-        return score.isMultiple(of: 100) ? score : nil
+        return abs(score) <= ScoreEntry.maximum && score.isMultiple(of: 100) ? score : nil
+    }
+}
+
+private extension ScorePanelRect {
+    var cgRect: CGRect {
+        CGRect(x: CGFloat(x), y: CGFloat(y), width: CGFloat(width), height: CGFloat(height))
     }
 }
 
@@ -37,46 +42,69 @@ struct OCRScore: Equatable, Sendable {
     let rect: CGRect
 }
 
-struct ScoreOCR {
-    func read(_ image: CGImage, table: ScoreTable) throws -> [OCRScore?] {
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = false
-        request.minimumTextHeight = 0.018
-        request.regionOfInterest = CGRect(x: 0.02, y: 0.22, width: 0.96, height: 0.58)
-        try VNImageRequestHandler(cgImage: image).perform([request])
+struct ScoreDetections: Sendable {
+    // Boxes can be shown before we know which player a number belongs to.
+    var numberRects: [CGRect] = []
+    var scores: [OCRScore?] = Array(repeating: nil, count: 4)
+}
 
-        var best: [(score: OCRScore, quality: CGFloat)?] = Array(repeating: nil, count: ScoreTable.guides.count)
-        for item in request.results ?? [] {
-            let bounds = item.boundingBox
-            let rect = CGRect(x: bounds.minX, y: 1 - bounds.maxY, width: bounds.width, height: bounds.height)
-            let center = CGPoint(x: rect.midX, y: rect.midY)
-            guard let seat = ScoreTable.guides.firstIndex(where: { $0.contains(center) }),
-                  let candidate = item.topCandidates(1).first,
-                  candidate.confidence >= 0.25,
-                  let score = table.score(from: candidate.string) else { continue }
-            let guide = ScoreTable.guides[seat]
-            let distance = hypot((center.x - guide.midX) / guide.width, (center.y - guide.midY) / guide.height)
-            let quality = CGFloat(candidate.confidence) - distance
-            if best[seat].map({ $0.quality >= quality }) == true { continue }
-            best[seat] = (OCRScore(value: score, rect: rect), quality)
+struct ScoreOCR {
+    func read(_ image: CGImage, table: ScoreTable, fillAspect: CGFloat? = nil) throws -> ScoreDetections {
+        if table == .jpColor {
+            return try JPColorOCR().read(image, fillAspect: fillAspect)
         }
-        return best.map { $0?.score }
+
+        // Only PanelCorrection's upright RGBA image reaches this branch.
+        var readings = [ScorePanelReading](repeating: ScorePanelReading(), count: 4)
+        if let pixels = image.dataProvider?.data, image.bitsPerPixel == 32 {
+            scorePanelRead(CFDataGetBytePtr(pixels), Int32(image.width), Int32(image.height),
+                           Int32(image.bytesPerRow), table == .rex ? 1 : 0, &readings)
+        }
+        let scores: [OCRScore?] = readings.map { reading in
+            guard reading.rect.width > 0 else { return nil }
+            return OCRScore(value: Int(reading.units) * 100, rect: reading.rect.cgRect)
+        }
+        return ScoreDetections(numberRects: scores.compactMap { $0?.rect }, scores: scores)
     }
 }
 
 // Use repeated evidence in a short window; a dark frame does not count as a different value.
 struct ScoreObservations {
     private var samples: [[OCRScore?]] = []
+    private var confirmed = [OCRScore?](repeating: nil, count: 4)
 
-    mutating func update(_ frame: [OCRScore?]) -> [OCRScore?] {
+    mutating func update(_ frame: [OCRScore?], table: ScoreTable) -> [OCRScore?] {
         samples.append(frame)
-        if samples.count > 4 { samples.removeFirst() }
-        return frame.indices.map { seat in
-            let previous = samples.compactMap { $0[seat] }
-            guard previous.count >= 2, let candidate = previous.last,
-                  previous.allSatisfy({ $0.value == candidate.value }) else { return nil }
-            return candidate
+        let history = table == .jpColor ? 4 : (table == .rex ? 6 : 9)
+        if samples.count > history { samples.removeFirst() }
+        if table == .jpColor {
+            // Count complete layouts as a unit. Never mix seats from conflicting panels.
+            let layouts = samples.filter { !$0.contains(nil) }
+            let values = frame.compactMap { $0?.value }
+            guard values.count == 4, layouts.count >= 2,
+                  layouts.allSatisfy({ sample in sample.compactMap { $0?.value } == values }) else {
+                return Array(repeating: nil, count: frame.count)
+            }
+            return frame
         }
+        // A shorter vote lets REX follow a changing score. On the Chinese
+        // panel a missing leading or trailing digit can still form a valid score.
+        let required = table == .rex ? 4 : 6
+        var partial = [OCRScore?](repeating: nil, count: frame.count)
+        for seat in frame.indices {
+            let previous = samples.compactMap { $0[seat] }
+            guard let candidate = previous.last else {
+                confirmed[seat] = nil
+                continue
+            }
+            if confirmed[seat]?.value != candidate.value { confirmed[seat] = nil }
+            let matches = previous.filter { $0.value == candidate.value }.count
+            if matches >= required {
+                confirmed[seat] = candidate
+                // A partial result can be applied manually without a total check.
+                if matches == samples.count { partial[seat] = candidate }
+            }
+        }
+        return confirmed.contains(nil) ? partial : confirmed
     }
 }

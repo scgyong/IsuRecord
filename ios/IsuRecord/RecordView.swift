@@ -12,6 +12,8 @@ struct RecordView: View {
     @State private var reloadAfterConfirmation = false
     @State private var reloadGames: [MavelyClient.RecentGame] = []
     @State private var reloadedGameID: Int?
+    @State private var reloadTimestamp: SeatBoardView.ReloadTimestamp?
+    @State private var reloadTimestampOpacity = 1.0
     @State private var editor: SeatEditor?
     @State private var editorHasChanges = false
     @State private var editorClosing = false
@@ -42,6 +44,7 @@ struct RecordView: View {
     @State private var settingsOpen = false
     @State private var editingListOpen = false
     @State private var editingListNotice: String?
+    @State private var startNewGameAfterEditingList = false
     @State private var editingRecord: MavelyClient.EditingRecord?
     @State private var mavelyOpen = false
     @State private var scoreScanOpen = false
@@ -93,6 +96,18 @@ struct RecordView: View {
                 if current != draftBaseline { reloadedGameID = nil }
             }
             .toolbar(.hidden, for: .navigationBar)
+            .task(id: reloadTimestamp?.id) {
+                guard let id = reloadTimestamp?.id else { return }
+                do {
+                    try await Task.sleep(for: .seconds(2))
+                    guard reloadTimestamp?.id == id else { return }
+                    withAnimation(.linear(duration: 1)) { reloadTimestampOpacity = 0 }
+                    try await Task.sleep(for: .seconds(1))
+                    if reloadTimestamp?.id == id { reloadTimestamp = nil }
+                } catch is CancellationError {
+                    // A newer reload owns the display timer.
+                } catch {}
+            }
             .task(id: scenePhase) {
                 guard scenePhase == .active, let client else { return }
                 await client.reconcileRecentRegistrations()
@@ -110,7 +125,13 @@ struct RecordView: View {
                 }
                 .presentationDetents([.large])
             }
-            .sheet(isPresented: $editingListOpen, onDismiss: { editingListNotice = nil }) {
+            .sheet(isPresented: $editingListOpen, onDismiss: {
+                editingListNotice = nil
+                if startNewGameAfterEditingList {
+                    startNewGameAfterEditingList = false
+                    beginNewGame(reload: false)
+                }
+            }) {
                 if let client {
                     RecentEditingList(client: client, liveRegistration: liveRegistration, notice: editingListNotice) { record in
                         guard let loaded = record.game.editingDraft(from: draft) else {
@@ -118,6 +139,7 @@ struct RecordView: View {
                             registrationNotice = RegistrationNotice(title: "기록을 열 수 없어요", message: "대국의 네 자리와 점수를 확인해 주세요.")
                             return
                         }
+                        startNewGameAfterEditingList = false
                         editingListOpen = false
                         print("[Mavely] 수정 데이터 적용 ID \(record.id) · 별 \(loaded.players.map(\.stars)) · 후원 \(loaded.players.map { $0.gifts.count }) · 역만 \(loaded.players.map { $0.yakumans.count })")
                         draft = loaded
@@ -254,6 +276,8 @@ struct RecordView: View {
                 requestNewGame(reload: true)
             },
             isReloading: reloadID != nil,
+            reloadTimestamp: reloadTimestamp,
+            reloadTimestampOpacity: reloadTimestampOpacity,
             onName: { editor = SeatEditor(seat: $0, kind: .name($1)) },
             onExtras: { editor = SeatEditor(seat: $0, kind: .extras) },
             onScore: { editor = SeatEditor(seat: $0, kind: .score) }
@@ -279,6 +303,7 @@ struct RecordView: View {
             reloadID = nil
             reloadedGameID = nil
             reloadGames = []
+            reloadTimestamp = nil
             lastRegisteredDraft = nil
             draft.startNewGame()
             editingRecord = nil
@@ -318,6 +343,10 @@ struct RecordView: View {
                 draftBaseline = draft
                 reloadGames = games
                 reloadedGameID = game.id
+                withAnimation(nil) {
+                    reloadTimestampOpacity = 1
+                    reloadTimestamp = game.displayTime.map { SeatBoardView.ReloadTimestamp(time: $0) }
+                }
                 lastRegisteredDraft = nil
             } else {
                 registrationNotice = RegistrationNotice(
@@ -392,29 +421,28 @@ struct RecordView: View {
             SeatEditorBubble(
                 seat: seat, availableSize: size, boardCenter: boardCenter,
                 bottomExtension: landscapeScore ? bottomInset : 0,
+                maximumWidth: landscapeScore ? 660 : 388,
+                landscapeMaximumHeight: landscapeScore ? 310 : 478,
                 allowsOutsideDismiss: !editorHasChanges,
                 source: source, closing: editorClosing,
                 onDismiss: { closeEditor() }, onClosed: finishEditorClose
             ) {
                 switch editor.kind {
                 case .name(let mode):
-                    ScrollView {
-                        PlayerPickerPopover(mode: mode, client: client, wind: wind, onCancel: { closeEditor() }) { name in
-                            closeEditor {
-                                if !player.name.isEmpty && name != player.name
-                                    && (!player.gifts.isEmpty || !player.yakumans.isEmpty || player.stars != 0) {
-                                    nameChange = NameChange(seat: seat, name: name, mode: mode)
-                                } else {
-                                    draft.players[seat].name = name
-                                    advanceEditor(after: seat, kind: .name(mode))
-                                }
+                    PlayerPickerPopover(mode: mode, client: client, wind: wind, onCancel: { closeEditor() }) { name in
+                        closeEditor {
+                            if !player.name.isEmpty && name != player.name
+                                && (!player.gifts.isEmpty || !player.yakumans.isEmpty || player.stars != 0) {
+                                nameChange = NameChange(seat: seat, name: name, mode: mode)
+                            } else {
+                                draft.players[seat].name = name
+                                advanceEditor(after: seat, kind: .name(mode))
                             }
                         }
                     }
-                    .scrollBounceBehavior(.basedOnSize)
                 case .score:
                     ScoreEntryView(name: name, wind: wind, score: player.score ?? GameDraft.startingScore,
-                                   remainingScore: draft.remainingScore(for: seat),
+                                   remainingScore: draft.remainingScore(for: seat), landscape: landscapeScore,
                                    onCancel: { closeEditor() }, onChangeEdits: { editorHasChanges = $0 }) { score, usedRemainder in
                         closeEditor {
                             draft.players[seat].score = score
@@ -529,6 +557,7 @@ struct RecordView: View {
             enteredScores.removeAll()
             draftBaseline = submittedDraft
             reloadedGameID = nil
+            startNewGameAfterEditingList = true
             editingListOpen = true
         } catch let error as MavelyGameRegistration.DraftError {
             registrationNotice = RegistrationNotice(title: "입력 확인", message: draftErrorMessage(error))

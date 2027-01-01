@@ -3,7 +3,7 @@ import Foundation
 enum PlayerNameSearch {
     static func matches(_ name: String, query: String) -> Bool {
         let letters = Array(name.precomposedStringWithCanonicalMapping.lowercased().unicodeScalars)
-        let search = Array(query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let search = Array(query.filter { !$0.isWhitespace }
             .precomposedStringWithCanonicalMapping.lowercased().unicodeScalars)
         guard !search.isEmpty else { return true }
         guard search.count <= letters.count else { return false }

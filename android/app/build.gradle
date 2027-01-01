@@ -6,6 +6,10 @@ android {
     namespace 'com.isugame.isurecord'
     compileSdk 35
 
+    externalNativeBuild {
+        ndkBuild { path file('src/main/cpp/Android.mk') }
+    }
+
     buildFeatures {
         resValues = true
     }
@@ -14,8 +18,8 @@ android {
         applicationId 'com.isugame.isurecord'
         minSdk 26
         targetSdk 35
-        versionCode 1
-        versionName '1.0'
+        versionCode 4
+        versionName '0.4.0'
         resValue 'string', 'build_date', java.time.LocalDate.now(java.time.ZoneId.of('Asia/Seoul')).toString()
     }
 }

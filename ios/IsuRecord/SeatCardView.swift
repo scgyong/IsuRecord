@@ -53,7 +53,7 @@ struct SeatCardView: View {
                             Text(player.extrasLabel)
                         }
                         .padding(.horizontal, 5)
-                        .font(.caption.weight(.semibold))
+                        .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                         .frame(maxWidth: .infinity)
@@ -155,7 +155,8 @@ struct SeatCardView: View {
 
             if let onNameTouch {
                 Text(displayName)
-                    .lineLimit(1)
+                    .font(.title3.weight(.semibold))
+                    .lineLimit(1).minimumScaleFactor(0.75)
                     .frame(maxWidth: .infinity, minHeight: Self.controlHeight)
                     .contentShape(Rectangle())
                     .gesture(onNameTouch)
@@ -163,7 +164,8 @@ struct SeatCardView: View {
                     .accessibilityAction { onName(.recent) }
             } else {
                 Button(displayName) { onName(.recent) }
-                    .lineLimit(1)
+                    .font(.title3.weight(.semibold))
+                    .lineLimit(1).minimumScaleFactor(0.75)
                     .frame(maxWidth: .infinity, minHeight: Self.controlHeight)
             }
 
@@ -177,8 +179,8 @@ struct SeatCardView: View {
     private var windButton: some View {
         Button(action: onSetEast) {
             Text(wind.rawValue)
-                .font(.body.weight(.semibold))
-                .frame(width: 27, height: 27)
+                .font(.title3.weight(.semibold))
+                .frame(width: 29, height: 29)
                 .foregroundStyle(wind == .east ? Color.white : controlInk)
                 .background(wind == .east ? controlInk : Color.clear, in: RoundedRectangle(cornerRadius: 6))
                 .overlay {

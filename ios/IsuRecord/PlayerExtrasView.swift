@@ -45,7 +45,7 @@ struct PlayerExtrasView: View {
             HStack {
                 SeatEditorCancelButton(action: onCancel)
                 SeatWindBadge(wind: wind)
-                Text(name).font(.headline).lineLimit(1)
+                Text(name).font(.title2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.78)
                 Spacer()
                 SeatEditorMicrophoneButton(listening: speech.listening, label: "음성으로 후원 검색") {
                     if speech.listening {
@@ -73,11 +73,20 @@ struct PlayerExtrasView: View {
                 .padding(.horizontal, 12)
                 .padding(.bottom, 12)
             }
+            .font(.title3)
             .scrollDismissesKeyboard(.interactively)
-            Button("적용") { onClose(gifts, yakumans, stars) }
-                .buttonStyle(.borderedProminent)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(12)
+            HStack(spacing: 6) {
+                ForEach(0..<2) { _ in
+                    Button {} label: { ScoreEditorKeyLabel(title: "적용") }
+                        .hidden()
+                        .accessibilityHidden(true)
+                }
+                Button { onClose(gifts, yakumans, stars) } label: {
+                    ScoreEditorKeyLabel(title: "적용")
+                }
+            }
+            .buttonStyle(.borderedProminent)
+            .padding(12)
         }
         .onAppear {
             stars = max(0, stars)

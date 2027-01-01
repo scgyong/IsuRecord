@@ -97,11 +97,6 @@ struct RecentRegistrations {
         return tokens
     }
 
-    func remove(gameID: Int) {
-        guard let entries = try? read() else { return }
-        try? write(entries.filter { $0.gameID != gameID })
-    }
-
     private func read() throws -> [Entry] {
         guard let data = defaults.data(forKey: key) else { return [] }
         return try JSONDecoder().decode([Entry].self, from: data)
@@ -111,8 +106,10 @@ struct RecentRegistrations {
         defaults.set(try JSONEncoder().encode(entries), forKey: key)
     }
 
+    static let retentionInterval: TimeInterval = 24 * 60 * 60
+
     private func unexpired(_ entries: [Entry], at now: Date) -> [Entry] {
-        entries.filter { $0.createdAt.map { now.timeIntervalSince($0) < 3600 } ?? true }
+        entries.filter { $0.createdAt.map { now.timeIntervalSince($0) < Self.retentionInterval } ?? true }
     }
 
     static func serverDate(_ value: String?) -> Date? {

@@ -12,6 +12,8 @@ struct SeatEditorBubble<Content: View>: View {
     let availableSize: CGSize
     let boardCenter: CGPoint
     var bottomExtension: CGFloat = 0
+    var maximumWidth: CGFloat = 388
+    var landscapeMaximumHeight: CGFloat = 478
     var allowsOutsideDismiss = true
     var source: CGRect? = nil
     var closing = false
@@ -25,9 +27,9 @@ struct SeatEditorBubble<Content: View>: View {
 
     var body: some View {
         let marginX: CGFloat = 22
-        let marginY: CGFloat = 18
-        let width = min(360, max(0, availableSize.width - 2 * marginX))
-        let maximumHeight: CGFloat = availableSize.height > availableSize.width ? 474 : 450
+        let marginY: CGFloat = availableSize.height > availableSize.width ? 18 : 14
+        let width = min(maximumWidth, max(0, availableSize.width - 2 * marginX))
+        let maximumHeight: CGFloat = availableSize.height > availableSize.width ? 526 : landscapeMaximumHeight
         let height = min(maximumHeight, max(0, availableSize.height + bottomExtension - 2 * marginY))
         let insetX = width / 2 + marginX
         let insetY = height / 2 + marginY
@@ -130,9 +132,9 @@ struct SeatWindBadge: View {
     var body: some View {
         let ink = Color(red: 0.04, green: 0.32, blue: 0.27)
         Text(wind.rawValue)
-            .font(.subheadline.weight(.semibold))
+            .font(.body.weight(.semibold))
             .foregroundStyle(ink)
-            .frame(width: 25, height: 25)
+            .frame(width: 28, height: 28)
             .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(ink, lineWidth: 1.2) }
             .accessibilityLabel(wind.seatName)
     }
@@ -188,6 +190,11 @@ struct SeatEditorCancelButton: View {
         Button(action: action) {
             Image(systemName: "xmark")
                 .frame(width: 44, height: 44)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(Color.black.opacity(0.65), lineWidth: 1.5)
+                        .allowsHitTesting(false)
+                }
                 .overlay {
                     RoundedRectangle(cornerRadius: 8)
                         .strokeBorder(Color.red, lineWidth: 3)

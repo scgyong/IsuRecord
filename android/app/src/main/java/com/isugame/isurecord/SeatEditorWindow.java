@@ -38,13 +38,14 @@ final class SeatEditorWindow {
         return visible;
     }
 
-    private static Rect bounds(View board, Rect visible) {
+    private static Rect bounds(View board, Rect visible, boolean wideScore) {
         Context context = board.getContext();
         int marginX = dp(context, 8);
         int marginY = dp(context, 4);
-        int width = Math.max(1, Math.min(dp(context, 388), visible.width() - 2 * marginX));
-        boolean portrait = context.getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT;
-        int height = Math.max(1, Math.min(dp(context, portrait ? 502 : 478), visible.height() - 2 * marginY));
+        boolean portrait = context.getResources().getConfiguration().orientation != Configuration.ORIENTATION_LANDSCAPE;
+        boolean wide = wideScore && !portrait;
+        int width = Math.max(1, Math.min(dp(context, wide ? 660 : 388), visible.width() - 2 * marginX));
+        int height = Math.max(1, Math.min(dp(context, portrait ? 536 : wide ? 310 : 500), visible.height() - 2 * marginY));
         int[] origin = new int[2];
         board.getLocationOnScreen(origin);
         int left = origin[0] + (board.getWidth() - width) / 2;
@@ -55,17 +56,17 @@ final class SeatEditorWindow {
     }
 
     static Rect popupBounds(View board) {
-        Rect bounds = bounds(board, visibleFrame(board));
+        Rect bounds = bounds(board, visibleFrame(board), false);
         int[] origin = new int[2];
         board.getRootView().getLocationOnScreen(origin);
         bounds.offset(-origin[0], -origin[1]);
         return bounds;
     }
 
-    private static void position(Window window, View board) {
+    private static void position(Window window, View board, boolean wideScore) {
         if (!board.isAttachedToWindow()) return;
         Rect visible = visibleFrame(board);
-        Rect bounds = bounds(board, visible);
+        Rect bounds = bounds(board, visible, wideScore);
         // Dialog offsets are relative to the center of the available window.
         int x = bounds.centerX() - visible.centerX();
         int y = bounds.centerY() - visible.centerY();
@@ -80,6 +81,10 @@ final class SeatEditorWindow {
     }
 
     static void configure(EditorDialog dialog, View anchor, View content, int seat) {
+        configure(dialog, anchor, content, seat, false);
+    }
+
+    static void configure(EditorDialog dialog, View anchor, View content, int seat, boolean wideScore) {
         View bubble = wrap(content, seat);
         dialog.setContentView(bubble);
         dialog.setAnimationViews(anchor, bubble, seat);
@@ -87,8 +92,8 @@ final class SeatEditorWindow {
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         window.setGravity(Gravity.CENTER);
         window.setWindowAnimations(0);
-        position(window, anchor);
-        content.getViewTreeObserver().addOnGlobalLayoutListener(() -> position(window, anchor));
+        position(window, anchor, wideScore);
+        content.getViewTreeObserver().addOnGlobalLayoutListener(() -> position(window, anchor, wideScore));
         window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         window.setDimAmount(0.22f);
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
@@ -236,7 +241,11 @@ final class SeatEditorWindow {
             super(context);
             setImageResource(android.R.drawable.ic_menu_close_clear_cancel);
             setColorFilter(Color.BLACK);
-            setBackgroundColor(Color.TRANSPARENT);
+            GradientDrawable border = new GradientDrawable();
+            border.setColor(Color.TRANSPARENT);
+            border.setCornerRadius(dp(context, 8));
+            border.setStroke(Math.round(1.5f * context.getResources().getDisplayMetrics().density), 0xA6000000);
+            setBackground(border);
             setContentDescription("취소");
             setOnClickListener(view -> cancel.run());
             outline.setColor(Color.TRANSPARENT);
@@ -327,7 +336,7 @@ final class SeatEditorWindow {
         TextView badge = new TextView(context);
         badge.setText(wind);
         badge.setTextColor(ink);
-        badge.setTextSize(14);
+        badge.setTextSize(16);
         badge.setTypeface(null, Typeface.BOLD);
         badge.setGravity(Gravity.CENTER);
         badge.setWidth(dp(context, 25));

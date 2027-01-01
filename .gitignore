@@ -4,3 +4,4 @@ android/.gradle/
 android/.idea/
 android/**/build/
 android/local.properties
+android/app/.cxx/

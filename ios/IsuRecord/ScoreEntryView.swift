@@ -8,6 +8,7 @@ struct ScoreEntryView: View {
     let onChangeEdits: (Bool) -> Void
     let initialScore: Int
     let onApply: (Int, Bool) -> Void
+    let landscape: Bool
 
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var entry: ScoreEntry
@@ -16,12 +17,13 @@ struct ScoreEntryView: View {
     @State private var voiceMessage: String?
     @State private var voiceStartEntry: ScoreEntry?
 
-    init(name: String, wind: GameDraft.Wind, score: Int, remainingScore: Int?,
+    init(name: String, wind: GameDraft.Wind, score: Int, remainingScore: Int?, landscape: Bool = false,
          onCancel: @escaping () -> Void = {}, onChangeEdits: @escaping (Bool) -> Void = { _ in },
          onApply: @escaping (Int, Bool) -> Void) {
         self.name = name
         self.wind = wind
         self.remainingScore = remainingScore
+        self.landscape = landscape
         self.onApply = onApply
         self.onCancel = onCancel
         self.onChangeEdits = onChangeEdits
@@ -29,7 +31,10 @@ struct ScoreEntryView: View {
         _entry = State(initialValue: ScoreEntry(score: score))
     }
 
-    private var compactHeight: Bool { verticalSizeClass == .compact }
+    private var compactHeight: Bool { landscape || verticalSizeClass == .compact }
+    private var contentSpacing: CGFloat { compactHeight ? 4 : 10 }
+    private var verticalPadding: CGFloat { compactHeight ? 6 : 12 }
+    private var headerHeight: CGFloat { compactHeight ? 44 : 54 }
 
     private var remainderTitle: String {
         guard let remainingScore, remainingScore != GameDraft.startingScore else { return "나머지" }
@@ -39,81 +44,33 @@ struct ScoreEntryView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: compactHeight ? 4 : 10) {
-                HStack(spacing: 6) {
-                    SeatEditorCancelButton(action: onCancel)
-                    HStack(spacing: 4) {
-                        SeatWindBadge(wind: wind)
-                        Text(name).font(.headline).lineLimit(1).minimumScaleFactor(0.78)
-                    }
-                    .frame(maxWidth: .infinity)
-                    microphoneButton
-                }
-                .frame(minHeight: compactHeight ? 44 : 54)
-
-                Text("\(entry.score.formatted()) 점")
-                    .font(.title3.weight(.semibold).monospacedDigit())
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity)
-                    .accessibilityLabel("현재 점수 \(entry.score.formatted())점")
-
-                HStack(spacing: 6) {
-                    Button(entry.negative ? "−" : "+") {
-                        stopVoice()
-                        entry.negative.toggle()
-                    }
-                    .frame(width: 36)
-                    .buttonStyle(.bordered)
-                    .accessibilityLabel(entry.negative ? "음수" : "양수")
-                    .accessibilityHint("탭하여 부호 변경")
-
-                    ForEach(ScoreEntry.Place.allCases, id: \.self) { place in
-                        digitWheel(place)
-                    }
-                    Text("00")
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-
-                Grid(horizontalSpacing: 6, verticalSpacing: compactHeight ? 4 : 6) {
-                    ForEach([1, 4, 7], id: \.self) { start in
-                        GridRow {
-                            ForEach(start..<(start + 3), id: \.self) { digit in numberKey(digit) }
+        GeometryReader { geometry in
+            ScrollView {
+                VStack(spacing: contentSpacing) {
+                    header
+                    if landscape {
+                        HStack(alignment: .center, spacing: 12) {
+                            VStack(spacing: 6) {
+                                currentScore
+                                wheels
+                                voiceStatus
+                            }
+                            .frame(width: max(0, (geometry.size.width - 36) * 0.4))
+                            keypad(keyHeight: max(36, (geometry.size.height - 2 * verticalPadding
+                                - headerHeight - contentSpacing - 3 * contentSpacing) / 4))
                         }
-                    }
-                    GridRow {
-                        numberKey(0)
-                        Button {
-                            guard let remainingScore else { return }
-                            entry.setScore(remainingScore)
-                            applyScore(usedRemainder: true)
-                        } label: {
-                            keyLabel(remainderTitle)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .accessibilityLabel(remainingScore.map { "나머지 \($0.formatted())점 적용" } ?? "나머지")
-                        .disabled(remainingScore.map { !(-ScoreEntry.maximum...ScoreEntry.maximum).contains($0) } ?? true)
-                        Button(action: { applyScore() }) {
-                            keyLabel("입력")
-                        }
-                        .buttonStyle(.borderedProminent)
+                    } else {
+                        currentScore
+                        wheels
+                        keypad()
+                        voiceStatus
                     }
                 }
-                .padding(.top, compactHeight ? 0 : 8)
-                if voiceAttempt != nil,
-                   let message = voiceMessage ?? speech.message?.replacingOccurrences(of: "이름", with: "점수") {
-                    Text(message).font(.footnote).foregroundStyle(.secondary)
-                } else if speech.listening || speech.finishing {
-                    Text(speech.transcript.isEmpty ? "듣는 중…" : speech.transcript)
-                        .font(.footnote)
-                        .foregroundStyle(.teal)
-                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, verticalPadding)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, compactHeight ? 6 : 12)
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .scrollBounceBehavior(.basedOnSize)
         .task(id: voiceAttempt) {
             guard voiceAttempt != nil else { return }
             await speech.start(hints: ["일 이 공", "일칠팔", "만 이천", "만 칠천팔백"])
@@ -140,6 +97,83 @@ struct ScoreEntryView: View {
         .onDisappear { stopVoice() }
     }
 
+    private var header: some View {
+        HStack(spacing: 6) {
+            SeatEditorCancelButton(action: onCancel)
+            HStack(spacing: 4) {
+                SeatWindBadge(wind: wind)
+                Text(name).font(.title2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.78)
+            }
+            .frame(maxWidth: .infinity)
+            microphoneButton
+        }
+        .frame(minHeight: headerHeight)
+    }
+
+    private var currentScore: some View {
+        Text("\(entry.score.formatted()) 점")
+            .font(.title3.weight(.semibold).monospacedDigit())
+            .lineLimit(1)
+            .frame(maxWidth: .infinity)
+            .accessibilityLabel("현재 점수 \(entry.score.formatted())점")
+    }
+
+    private var wheels: some View {
+        HStack(spacing: 6) {
+            Button(entry.negative ? "−" : "+") {
+                stopVoice()
+                entry.negative.toggle()
+            }
+            .frame(width: 36)
+            .buttonStyle(.bordered)
+            .accessibilityLabel(entry.negative ? "음수" : "양수")
+            .accessibilityHint("탭하여 부호 변경")
+
+            ForEach(ScoreEntry.Place.allCases, id: \.self) { place in
+                digitWheel(place)
+            }
+            Text("00")
+                .font(.subheadline.monospacedDigit())
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func keypad(keyHeight: CGFloat? = nil) -> some View {
+        Grid(horizontalSpacing: 6, verticalSpacing: compactHeight ? 4 : 6) {
+            ForEach([1, 4, 7], id: \.self) { start in
+                GridRow {
+                    ForEach(start..<(start + 3), id: \.self) { digit in
+                        numberKey(digit, keyHeight: keyHeight)
+                    }
+                }
+            }
+            GridRow {
+                numberKey(0, keyHeight: keyHeight)
+                scoreKey(remainderTitle, prominent: true, height: keyHeight) {
+                    guard let remainingScore else { return }
+                    entry.setScore(remainingScore)
+                    applyScore(usedRemainder: true)
+                }
+                .accessibilityLabel(remainingScore.map { "나머지 \($0.formatted())점 적용" } ?? "나머지")
+                .disabled(remainingScore.map { !(-ScoreEntry.maximum...ScoreEntry.maximum).contains($0) } ?? true)
+
+                scoreKey("입력", prominent: true, height: keyHeight) { applyScore() }
+            }
+        }
+        .padding(.top, compactHeight ? 0 : 8)
+    }
+
+    @ViewBuilder private var voiceStatus: some View {
+        if voiceAttempt != nil,
+           let message = voiceMessage ?? speech.message?.replacingOccurrences(of: "이름", with: "점수") {
+            Text(message).font(.subheadline).foregroundStyle(.secondary)
+        } else if speech.listening || speech.finishing {
+            Text(speech.transcript.isEmpty ? "듣는 중…" : speech.transcript)
+                .font(.subheadline)
+                .foregroundStyle(.teal)
+        }
+    }
+
     private var microphoneButton: some View {
         SeatEditorMicrophoneButton(listening: speech.listening, label: "음성으로 점수 입력") {
             if speech.listening {
@@ -164,21 +198,24 @@ struct ScoreEntryView: View {
         onApply(entry.score, usedRemainder)
     }
 
-    private func numberKey(_ value: Int) -> some View {
-        Button {
+    private func numberKey(_ value: Int, keyHeight: CGFloat?) -> some View {
+        scoreKey(value.formatted(), height: keyHeight) {
             stopVoice()
             if entry.enter(value) { applyScore() }
-        } label: {
-            keyLabel(value.formatted()).monospacedDigit()
         }
-        .buttonStyle(.bordered)
+        .monospacedDigit()
     }
 
-    private func keyLabel(_ title: String) -> some View {
-        Text(title)
-            .lineLimit(1)
-            .minimumScaleFactor(0.75)
-            .frame(maxWidth: .infinity, minHeight: compactHeight ? 30 : 44)
+    @ViewBuilder
+    private func scoreKey(_ title: String, prominent: Bool = false, height: CGFloat?, action: @escaping () -> Void) -> some View {
+        let button = Button(action: action) { ScoreEditorKeyLabel(title: title) }
+        if let height {
+            button.buttonStyle(LandscapeScoreKeyStyle(height: height, prominent: prominent))
+        } else if prominent {
+            button.buttonStyle(.borderedProminent)
+        } else {
+            button.buttonStyle(.bordered)
+        }
     }
 
     private func digitWheel(_ place: ScoreEntry.Place) -> some View {
@@ -197,6 +234,34 @@ struct ScoreEntryView: View {
     }
 }
 
+private struct LandscapeScoreKeyStyle: ButtonStyle {
+    let height: CGFloat
+    let prominent: Bool
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .foregroundStyle(prominent ? Color.white : Color.accentColor)
+            .background(prominent ? Color.accentColor : Color.primary.opacity(0.09), in: Capsule())
+            .opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.45)
+    }
+}
+
+struct ScoreEditorKeyLabel: View {
+    let title: String
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    var body: some View {
+        Text(title)
+            .font(.title3.weight(.semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .frame(maxWidth: .infinity, minHeight: verticalSizeClass == .compact ? 30 : 44)
+    }
+}
+
 private struct DigitColumn: View {
     let entry: ScoreEntry
     let place: ScoreEntry.Place
@@ -207,7 +272,7 @@ private struct DigitColumn: View {
     @GestureState private var dragging = false
     @State private var position = 0.0
     @State private var settlingEntry: ScoreEntry?
-    private let rowHeight = 26.0
+    private let rowHeight = 39.0
 
     private var focused: Bool { entry.focus == place }
 
@@ -305,7 +370,7 @@ private struct DigitTrack: View, Animatable {
                 if let digit = entry.neighboringDigit(place, step: step) {
                     let prominence = max(0, 1 - abs(offset))
                     Text(digit.formatted())
-                        .font(.title3.weight(.semibold).monospacedDigit())
+                        .font(.largeTitle.weight(.semibold).monospacedDigit())
                         .scaleEffect(0.82 + prominence * 0.18)
                         .opacity(0.42 + prominence * 0.58)
                         .frame(height: rowHeight)

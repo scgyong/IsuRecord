@@ -18,7 +18,7 @@ import java.util.List;
 
 final class RecentRegistrations {
     private static final String KEY = "registrations";
-    private static final long HOUR_MS = 3_600_000;
+    static final long RETENTION_MS = 24 * 60 * 60 * 1000L;
     private static final Object LOCK = new Object();
     private final SharedPreferences storage;
 
@@ -111,14 +111,6 @@ final class RecentRegistrations {
         }
     }
 
-    void remove(long id) throws JSONException {
-        synchronized (LOCK) {
-            JSONObject entries = read();
-            entries.remove(Long.toString(id));
-            write(entries);
-        }
-    }
-
     private JSONObject read() throws JSONException {
         return new JSONObject(storage.getString(KEY, "{}"));
     }
@@ -131,7 +123,7 @@ final class RecentRegistrations {
         boolean changed = false;
         for (java.util.Iterator<String> keys = entries.keys(); keys.hasNext();) {
             long createdAt = entries.getJSONObject(keys.next()).optLong("createdAt");
-            if (createdAt > 0 && now - createdAt >= HOUR_MS) {
+            if (createdAt > 0 && now - createdAt >= RETENTION_MS) {
                 keys.remove();
                 changed = true;
             }

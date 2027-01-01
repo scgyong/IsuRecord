@@ -133,9 +133,22 @@ final class PlayerDirectory {
         cache.edit().remove(RECENT_PAGE_KEY).remove(RECENT_PAGE_KEY + ":time").apply();
     }
 
-    JSONArray fetchRecentSeats() throws IOException, JSONException {
+    static final class RecentLineup {
+        final JSONObject names;
+        final String time;
+
+        RecentLineup(JSONObject names, String time) {
+            this.names = names;
+            this.time = time;
+        }
+    }
+
+    private static final java.util.regex.Pattern RECORD_TIME =
+            java.util.regex.Pattern.compile("[ T]([0-2][0-9]:[0-5][0-9])");
+
+    List<RecentLineup> fetchRecentSeats() throws IOException, JSONException {
         JSONArray rows = fetchFirstRecentPage(true).getJSONArray("results");
-        JSONArray lineups = new JSONArray();
+        List<RecentLineup> lineups = new ArrayList<>();
         for (int i = 0; i < Math.min(rows.length(), RECENT_PAGE_SIZE); i++) {
             JSONObject game = rows.getJSONObject(i);
             JSONObject lineup = new JSONObject();
@@ -144,9 +157,46 @@ final class PlayerDirectory {
                 String name = game.optString("name_" + seat, "").trim();
                 if (!wind.isEmpty() && !name.isEmpty() && !lineup.has(wind)) lineup.put(wind, name);
             }
-            lineups.put(lineup);
+            String timestamp = game.optString("date") + " " + game.optString("created_at");
+            java.util.regex.Matcher time = RECORD_TIME.matcher(timestamp);
+            lineups.add(new RecentLineup(lineup, time.find() ? time.group(1) : null));
         }
         return lineups;
+    }
+
+    private static final java.util.regex.Pattern RECORD_DATE_TIME =
+            java.util.regex.Pattern.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-2][0-9]:[0-5][0-9]");
+
+    private static String recordDateTime(JSONObject game) {
+        String timestamps = game.optString("date") + " " + game.optString("created_at");
+        java.util.regex.Matcher match = RECORD_DATE_TIME.matcher(timestamps);
+        return match.find() ? match.group().replace('T', ' ') : "";
+    }
+
+    java.util.Map<String, String> knownDates(List<String> candidates) {
+        java.util.Map<String, String> dates = new java.util.HashMap<>();
+        try {
+            JSONArray rows = new JSONObject(cache.getString(RECENT_PAGE_KEY, "{}")).optJSONArray("results");
+            for (int i = 0; rows != null && i < rows.length(); i++) {
+                JSONObject game = rows.getJSONObject(i);
+                String date = recordDateTime(game);
+                if (date.isEmpty()) continue;
+                for (int seat = 1; seat <= 4; seat++) {
+                    dates.putIfAbsent(game.optString("name_" + seat), date);
+                }
+            }
+        } catch (JSONException ignored) {
+            // Individual date cache can still supply known dates.
+        }
+        for (String name : candidates) {
+            String key = "latest:" + name;
+            if (!dates.containsKey(name) && !expired(key, 10)) {
+                String date = cache.getString(key, "");
+                java.util.regex.Matcher match = RECORD_DATE_TIME.matcher(date);
+                if (match.find()) dates.put(name, match.group().replace('T', ' '));
+            }
+        }
+        return dates;
     }
 
     java.util.Map<String, String> latestDates(List<String> candidates) {
@@ -171,7 +221,7 @@ final class PlayerDirectory {
                         contains |= name.equals(game.optString("name_" + seat));
                     }
                     if (!contains) continue;
-                    date = game.optString("date", "");
+                    date = recordDateTime(game);
                 }
                 String key = "latest:" + name;
                 cache.edit().putString(key, date).putLong(key + ":time", System.currentTimeMillis()).apply();
@@ -233,7 +283,7 @@ final class PlayerDirectory {
     }
 
     List<EditingRecord> fetchEditingRecords(boolean debug) throws IOException, JSONException {
-        long cutoff = System.currentTimeMillis() - 3_600_000;
+        long cutoff = System.currentTimeMillis() - RecentRegistrations.RETENTION_MS;
         JSONArray rows = new JSONArray();
         Set<Long> seen = new java.util.HashSet<>();
         int pageSize = 100;
@@ -305,7 +355,6 @@ final class PlayerDirectory {
     void deleteGame(long id) throws IOException, JSONException {
         request("/api/new_games/" + id + "/", "DELETE", null, writeToken(id));
         invalidateRecentPage();
-        registrations.remove(id);
     }
 
     private String writeToken(long id) throws IOException, JSONException {
@@ -398,7 +447,7 @@ final class PlayerDirectory {
 
     static boolean matches(String name, String input) {
         String letters = Normalizer.normalize(name, Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
-        String query = Normalizer.normalize(input.trim(), Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
+        String query = Normalizer.normalize(input.replaceAll("[\\p{javaWhitespace}\\p{Z}]+", ""), Normalizer.Form.NFC).toLowerCase(Locale.ROOT);
         for (int start = 0; start <= letters.length() - query.length(); start++) {
             int offset = 0;
             for (; offset < query.length(); offset++) {

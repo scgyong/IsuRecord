@@ -90,7 +90,7 @@ final class ScoreEntryDialog extends SeatEditorWindow.EditorDialog {
 
         LinearLayout header = row();
         header.addView(createCancelButton(), dp(44), dp(44));
-        TextView title = label(name, 18);
+        TextView title = label(name, 22);
         title.setTypeface(null, Typeface.BOLD);
         title.setSingleLine();
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -110,11 +110,28 @@ final class ScoreEntryDialog extends SeatEditorWindow.EditorDialog {
         header.addView(microphone, dp(44), dp(44));
         layout.addView(header);
 
+        LinearLayout wheelPanel = layout;
+        LinearLayout keypadPanel = layout;
+        if (landscape) {
+            LinearLayout panels = row();
+            wheelPanel = new LinearLayout(activity);
+            wheelPanel.setOrientation(LinearLayout.VERTICAL);
+            keypadPanel = new LinearLayout(activity);
+            keypadPanel.setOrientation(LinearLayout.VERTICAL);
+            panels.addView(wheelPanel, new LinearLayout.LayoutParams(0, -2, 2));
+            LinearLayout.LayoutParams keypadParams = new LinearLayout.LayoutParams(0, -2, 3);
+            keypadParams.setMarginStart(dp(12));
+            keypadParams.height = -1;
+            panels.addView(keypadPanel, keypadParams);
+            panels.setMinimumHeight(4 * dp(keyRowHeight(true)));
+            layout.addView(panels, new LinearLayout.LayoutParams(-1, 0, 1));
+        }
+
         currentScore = label("", 20);
         currentScore.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         currentScore.setGravity(Gravity.CENTER);
         currentScore.setSingleLine();
-        layout.addView(currentScore, -1, dp(landscape ? 27 : 38));
+        wheelPanel.addView(currentScore, -1, dp(landscape ? 27 : 38));
 
         LinearLayout digits = row();
         sign = button("+", () -> {
@@ -127,18 +144,18 @@ final class ScoreEntryDialog extends SeatEditorWindow.EditorDialog {
             wheels[i] = new DigitColumn(i);
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
             params.setMargins(dp(3), 0, dp(3), 0);
-            params.height = 3 * dp(26);
+            params.height = 3 * dp(WHEEL_ROW_HEIGHT);
             digits.addView(wheels[i], params);
         }
         digits.addView(label("00", 14), dp(24), -2);
         LinearLayout.LayoutParams digitsParams = new LinearLayout.LayoutParams(-1, -2);
         digitsParams.bottomMargin = dp(landscape ? 0 : 14);
-        layout.addView(digits, digitsParams);
+        wheelPanel.addView(digits, digitsParams);
 
         for (int start = 1; start <= 7; start += 3) {
             LinearLayout keys = row();
             for (int digit = start; digit < start + 3; digit++) addKey(keys, numberKey(digit));
-            addKeyRow(layout, keys, landscape);
+            addKeyRow(keypadPanel, keys, landscape);
         }
         LinearLayout keys = row();
         addKey(keys, numberKey(0));
@@ -151,11 +168,11 @@ final class ScoreEntryDialog extends SeatEditorWindow.EditorDialog {
         remainder.setContentDescription(remaining == null ? "나머지" : "나머지 " + format.format(remaining) + "점 적용");
         addKey(keys, remainder);
         addKey(keys, applyButton("입력", () -> applyScore(false)));
-        addKeyRow(layout, keys, landscape);
-        voiceStatus = label("", 14);
+        addKeyRow(keypadPanel, keys, landscape);
+        voiceStatus = label("", 16);
         voiceStatus.setVisibility(View.GONE);
-        layout.addView(voiceStatus);
-        SeatEditorWindow.configure(this, anchor, scroll, seat);
+        wheelPanel.addView(voiceStatus);
+        SeatEditorWindow.configure(this, anchor, scroll, seat, landscape);
         render();
     }
 
@@ -179,13 +196,21 @@ final class ScoreEntryDialog extends SeatEditorWindow.EditorDialog {
         dismissAfterAnimation(() -> onApply.accept(score, usedRemainder));
     }
 
+    private static final int WHEEL_ROW_HEIGHT = 39;
+    static final int KEY_TEXT_SIZE = 19;
+
+    static int keyRowHeight(boolean landscape) {
+        return landscape ? 36 : 51;
+    }
+
     private void addKeyRow(LinearLayout layout, LinearLayout keys, boolean landscape) {
-        layout.addView(keys, new LinearLayout.LayoutParams(-1, dp(landscape ? 36 : 51), landscape ? 1 : 0));
+        layout.addView(keys, new LinearLayout.LayoutParams(-1, landscape ? 0 : dp(keyRowHeight(false)), landscape ? 1 : 0));
     }
 
     private void addKey(LinearLayout row, Button key) {
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -1, 1);
         params.setMargins(dp(2), 0, dp(2), 0);
+        key.setTextSize(KEY_TEXT_SIZE);
         row.addView(key, params);
     }
 
@@ -316,7 +341,7 @@ final class ScoreEntryDialog extends SeatEditorWindow.EditorDialog {
 
     private final class DigitColumn extends View {
         private final int place;
-        private final int rowHeight = dp(26);
+        private final int rowHeight = dp(WHEEL_ROW_HEIGHT);
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF bounds = new RectF();
         private float startY;
@@ -359,7 +384,7 @@ final class ScoreEntryDialog extends SeatEditorWindow.EditorDialog {
                 if (digit == null) continue;
                 float offset = position - step;
                 float prominence = Math.max(0, 1 - Math.abs(offset));
-                paint.setTextSize((float) ((16 + 4 * prominence) * getResources().getDisplayMetrics().scaledDensity));
+                paint.setTextSize((float) ((24 + 6 * prominence) * getResources().getDisplayMetrics().scaledDensity));
                 paint.setColor(0xFF182B25);
                 paint.setAlpha(Math.round(105 + prominence * 150));
                 float baseline = midY + offset * rowHeight - (paint.ascent() + paint.descent()) / 2;

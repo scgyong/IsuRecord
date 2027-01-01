@@ -8,7 +8,8 @@
             <action android:name="android.speech.RecognitionService" />
         </intent>
     </queries>
-    <application android:label="IsuRecord" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+    <application android:label="IsuRecord" android:icon="@mipmap/ic_launcher_adaptive"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

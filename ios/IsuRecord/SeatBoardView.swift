@@ -11,9 +11,16 @@ struct SeatBoardView: View {
     var onNewGame: (() -> Void)? = nil
     var onReload: (() -> Void)? = nil
     var isReloading = false
+    var reloadTimestamp: ReloadTimestamp? = nil
+    var reloadTimestampOpacity = 1.0
     var onName: (Int, PlayerPickerMode) -> Void = { _, _ in }
     var onExtras: (Int) -> Void = { _ in }
     let onScore: (Int) -> Void
+
+    struct ReloadTimestamp: Identifiable {
+        let id = UUID()
+        let time: String
+    }
 
     struct RegistrationControls {
         let openMavely: () -> Void
@@ -62,6 +69,7 @@ struct SeatBoardView: View {
         var settling = false
     }
 
+    private let cornerButtonHeight: CGFloat = 40
     private let rowGap: CGFloat = 8
     private let columnGap: CGFloat = 12
 
@@ -81,13 +89,15 @@ struct SeatBoardView: View {
             let leftX = compact ? frames[3].midX : frames[2].minX / 2
             let rightX = compact ? frames[1].midX : (frames[2].maxX + geometry.size.width) / 2
             let upperY = compact ? frames[1].minY / 2 : frames[2].midY
-            let lowerY = compact ? frames[1].maxY + 26 : frames[0].midY
+            let lowerY = compact
+                ? (frames[1].maxY + max(boardHeight, compactControlsBottom)) / 2
+                : frames[0].midY
 
             if let registrationControls {
                 let layout = compact ? AnyLayout(HStackLayout(spacing: 4)) : AnyLayout(VStackLayout(spacing: 4))
                 layout {
                     registrationControls.mavelyButton
-                    cornerButton("pencil", label: "최근 대국 수정", action: registrationControls.openRecentEdits)
+                    cornerButton("pencil", label: "최근 대국 수정", height: 44, action: registrationControls.openRecentEdits)
                 }
                     .frame(maxWidth: compact ? frames[3].width : frames[2].minX)
                     .position(x: leftX, y: upperY)
@@ -96,7 +106,7 @@ struct SeatBoardView: View {
             }
             if let onCamera {
                 cornerButton("camera", label: "점수 스캔", action: onCamera)
-                    .position(x: leftX, y: compact ? frames[3].maxY + 26 : lowerY)
+                    .position(x: leftX, y: lowerY)
             }
             if onReload != nil || onNewGame != nil {
                 let buttonLayout = compact ? AnyLayout(HStackLayout(spacing: 4)) : AnyLayout(VStackLayout(spacing: 4))
@@ -104,12 +114,20 @@ struct SeatBoardView: View {
                     if let onReload {
                         cornerButton("arrow.clockwise", label: "최근 대국 작사 불러오기", action: onReload)
                             .disabled(isReloading)
+                            .overlay(alignment: .bottom) {
+                                if let reloadTimestamp {
+                                    ReloadTimestampBubble(time: reloadTimestamp.time)
+                                        .offset(y: -cornerButtonHeight - 6)
+                                        .opacity(reloadTimestampOpacity)
+                                }
+                            }
                     }
                     if let onNewGame {
                         cornerButton("plus", label: "새 대국", action: onNewGame)
                     }
                 }
                 .position(x: rightX, y: lowerY)
+                .zIndex(reloadTimestamp == nil ? 0 : 2)
             }
 
             let duplicateNames = draft.duplicateNames
@@ -148,12 +166,12 @@ struct SeatBoardView: View {
         .onDisappear { cancelTouch() }
     }
 
-    private func cornerButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
+    private func cornerButton(_ icon: String, label: String, height: CGFloat? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(Color.black)
-                .frame(width: 44, height: 40)
+                .frame(width: 44, height: height ?? cornerButtonHeight)
                 .background(.white, in: RoundedRectangle(cornerRadius: 10))
                 .contentShape(Rectangle())
         }
@@ -297,5 +315,22 @@ private struct SeatBoardPreview: View {
     var body: some View {
         SeatBoardView(draft: $draft, availableHeight: 380, onScore: { _ in })
             .padding()
+    }
+}
+
+private struct ReloadTimestampBubble: View {
+    let time: String
+
+    var body: some View {
+        Text(time)
+            .font(.subheadline.weight(.semibold).monospacedDigit())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 8))
+            .fixedSize()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+
     }
 }

@@ -46,6 +46,24 @@ actor MavelyClient {
         let gifts: [Winner]
         let awards: [Winner]
 
+        var displayDateTime: String? {
+            for timestamp in [date, createdAt].compactMap({ $0 }) {
+                if let range = timestamp.range(of: #"^[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-2][0-9]:[0-5][0-9]"#, options: .regularExpression) {
+                    return timestamp[range].replacingOccurrences(of: "T", with: " ")
+                }
+            }
+            return nil
+        }
+
+        var displayTime: String? {
+            for timestamp in [date, createdAt].compactMap({ $0 }) {
+                if let range = timestamp.range(of: #"[ T][0-2][0-9]:[0-5][0-9]"#, options: .regularExpression) {
+                    return String(timestamp[range].dropFirst())
+                }
+            }
+            return nil
+        }
+
         func editingDraft(from original: GameDraft) -> GameDraft? {
             guard let deposit else { return nil }
             var draft = original
@@ -109,10 +127,19 @@ actor MavelyClient {
     private let directoryDefaults = UserDefaults.standard
     private let memberNamesKey = "mavely.cachedMemberNames"
     private let recentNamesKey = "mavely.cachedRecentNames"
+    private let recentDatesKey = "mavely.cachedRecentDates"
     private var latestGameCache: [String: (date: String?, expires: Date)] = [:]
 
     init(session: URLSession = .shared) {
         self.session = session
+    }
+
+    func cachedPlayerDates() -> [String: String] {
+        var dates = directoryDefaults.dictionary(forKey: recentDatesKey) as? [String: String] ?? [:]
+        for (name, cached) in latestGameCache where dates[name] == nil && cached.expires > .now {
+            dates[name] = cached.date
+        }
+        return dates
     }
 
     func cachedPlayerDirectory() -> (names: [String], recent: [String]) {
@@ -165,6 +192,14 @@ actor MavelyClient {
         reconcileRecentRegistrations(with: response.results)
         gamesCache = (response, .now.addingTimeInterval(10 * 60))
         print("[Mavely] 공용 최근 대국 캐시 갱신 \(response.results.count)건")
+        var dates: [String: String] = [:]
+        for game in response.results {
+            guard let date = game.displayDateTime else { continue }
+            for name in game.seats.compactMap(\.name) where dates[name] == nil {
+                dates[name] = date
+            }
+        }
+        directoryDefaults.set(dates, forKey: recentDatesKey)
         directoryDefaults.set(response.results.flatMap(\.seats).compactMap(\.name), forKey: recentNamesKey)
     }
 
@@ -218,7 +253,7 @@ actor MavelyClient {
         }
 
         print("[Mavely] 작사별 마지막 대국 조회 완료 \(response.results.count)건")
-        let date = response.results.first?.date
+        let date = response.results.first?.displayDateTime
         latestGameCache[name] = (date, .now.addingTimeInterval(10 * 60))
         return date
     }
@@ -236,7 +271,7 @@ actor MavelyClient {
     }
 
     func fetchEditingRecords() async throws -> [EditingRecord] {
-        let cutoff = Date.now.addingTimeInterval(-3_600)
+        let cutoff = Date.now.addingTimeInterval(-RecentRegistrations.retentionInterval)
         var page = 1
         let pageSize = 100
         var response = try await fetchRecentPage(1, pageSize: pageSize)
@@ -304,7 +339,6 @@ actor MavelyClient {
         let (_, response) = try await loggedData(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode)
         else { throw URLError(.badServerResponse) }
-        RecentRegistrations().remove(gameID: id)
         gamesCache = nil
     }
 
