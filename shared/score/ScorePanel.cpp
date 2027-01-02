@@ -246,6 +246,49 @@ struct Tracker {
     }
 };
 
+struct PanelBackground {
+    int blueCast=0;
+    int green=0;
+};
+
+// A blue reflection can cover just one end of the glass, or part of a digit.
+// Sample the unlit background down each column, excluding warm LED pixels.
+std::vector<PanelBackground> panelBackground(const uint8_t *src,int w,int h,int stride) {
+    std::vector<PanelBackground> columns(w);
+    for (int x=0;x<w;++x) {
+        int blue=0,green=0,count=0;
+        for (int y=h/6;y<h*5/6;y+=4) {
+            auto p=src+size_t(y)*stride+4*x;
+            if (p[2]<=p[0]) continue;
+            blue+=p[2];
+            green+=p[1];
+            ++count;
+        }
+        // Require background in at least a third of the samples and allow
+        // for the slight blue tint of an unlit display.
+        if (count>=h/18)
+            columns[x]={std::clamp((blue-green)/count-12,0,64),std::min(144,green/count)};
+    }
+    // A vertical LED stroke can hide the background directly underneath it.
+    // Borrow the strongest nearby estimate within roughly one stroke width.
+    auto background=columns;
+    int reach=std::max(1,h/45);
+    for (int x=0;x<w;++x)
+        for (int i=std::max(0,x-reach);i<=std::min(w-1,x+reach);++i)
+            if (columns[i].blueCast>background[x].blueCast) background[x]=columns[i];
+    return background;
+}
+
+// Compensate only in columns where unlit pixels show a blue reflection.
+// Pink REX segments can have B >= R but still stand out strongly in R - G.
+// Bound the boost by both that contrast and the local strength of the cast.
+int rexContrast(const uint8_t *pixel,int red,int cast) {
+    if (!cast) return red;
+    int contrast=pixel[0]-pixel[1];
+    int reflected=std::min({3*contrast,contrast+cast,red+3*cast,255});
+    return std::max(red,reflected);
+}
+
 void sample(const uint8_t *src, int stride, Point p, uint8_t *out) {
     int x=int(p.x), y=int(p.y);
     float dx=p.x-x, dy=p.y-y;
@@ -306,6 +349,8 @@ int scorePanelPush(ScorePanel *p,const uint8_t *src,int stride,uint8_t *aligned,
         return 0;
     }
 
+    std::vector<PanelBackground> background;
+    if (p->rex) background=panelBackground(src,w,h,stride);
     auto &frame=p->history[p->slot];
     frame.resize(w*h*4);
     p->count=std::min(p->count+1,window);
@@ -327,7 +372,11 @@ int scorePanelPush(ScorePanel *p,const uint8_t *src,int stride,uint8_t *aligned,
         // A single reflection cannot burn a whole digit into the composite.
         // Yellow cores on the Chinese panel saturate R and G together. Rank
         // them above their darker pure-red halos, while rejecting green LEDs.
-        int red = std::max(0, int(dst[0])-dst[2]-12);
+        int contrast=std::max(0,dst[0]-dst[2]);
+        // Use the source column before warping. A pink stroke discarded
+        // here would be missing from the composite between LED flashes.
+        if (p->rex) contrast=rexContrast(dst,contrast,background[int(q.x)].blueCast);
+        int red=std::max(0,contrast-12);
         dst[3]=dst[0]>=dst[1] && red>16 ? uint8_t((red+dst[0]+dst[1])/3) : 0;
         if (dst[3]) recent|=1;
         if (!recent) {
@@ -585,27 +634,38 @@ void unproject(ScorePanelRect &r,const Warp &pose,int w,int h){
     top=std::max(0.f,top); bottom=std::min(1.f,bottom);
     r={left,top,std::max(0.f,right-left),std::max(0.f,bottom-top)};
 }
-}
+} // namespace
 
 void scorePanelRead(const uint8_t *src,int w,int h,int stride,int rex,ScorePanelReading *out) {
     if (!out) return;
     std::fill_n(out,4,ScorePanelReading{});
     if (!src || w<64 || h<48 || w>4096 || h>4096 || w*h>2097152 || stride<w*4) return;
     Bytes mask(w*h),lights(w*h);
+    auto background=panelBackground(src,w,h,stride);
     int histogram[256]={};
     for (int y=0; y<h; ++y) for (int x=0; x<w; ++x) {
         auto p=src+size_t(y)*stride+4*x;
         int red=p[0]>=p[1] ? std::max(0,p[0]-p[2]) : 0;
         // REX uses red LEDs. A yellow object just beyond the score must
         // not become a fifth digit. Chinese displays have yellow cores.
-        if (rex && 2*(p[0]-p[1])<red) red=0;
-        if(!rex && red) red=(red+3*std::clamp(p[1]-p[2],0,red))/4;
+        if (rex) {
+            if (2*(p[0]-p[1])<red) red=0;
+            else red=rexContrast(p,red,background[x].blueCast);
+        } else if (red) {
+            auto bg=background[x];
+            int gold=(red+3*std::clamp(p[1]-p[2],0,red))/4;
+            // Under a blue cast, even a lit core can have G <= B. Look for
+            // bright red and green relative to the background instead. Keep
+            // red dominance to reject white labels, and reject dark red halos.
+            int reflected=std::min({2*red, p[0]-bg.green-16, p[1]-bg.green+32, 5*bg.blueCast});
+            red=std::max(gold,reflected);
+        }
         mask[y*w+x]=uint8_t(red);
         // Restrict the REX pose estimate to the central band so peripheral
         // lights cannot steer the axis. All pixels remain available for OCR.
         if (!rex || (y>=h/5 && y<h*4/5)) {
             ++histogram[red];
-            lights[y*w+x]=rex ? red : std::min(red,std::max(0,2*(p[1]-p[2])));
+            lights[y*w+x]=rex ? red : std::min(red,std::max(0,2*(p[1]-p[2]+background[x].blueCast)));
         }
     }
     // Use a bright percentile rather than a single hot pixel. The Chinese

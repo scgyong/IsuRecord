@@ -10,6 +10,7 @@ iOS는 [Xcode 프로젝트](ios/IsuRecord.xcodeproj), Android는 [Gradle 프로�
 
 ## 문서
 
+- [0.4.1 변경 사항과 테스트 결과](docs/releases/0.4.1.md)
 - [0.4.0 변경 사항과 테스트 결과](docs/releases/0.4.0.md)
 - [점수 스캔 구현과 OCR 보정 계획](docs/plans/README.md)
 - [화면 구성과 입력 흐름](docs/plans/screens.md)

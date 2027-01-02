@@ -14,6 +14,13 @@ struct Test {
     bool rex;
     int width, height;
     std::vector<Bytes> frames;
+    static void blueReflection(Bytes &image,int left,int right,float strength=1.f) {
+        constexpr int tint[]={25,65,120};
+        for (int y=0;y<H;++y) for (int x=left;x<right;++x) {
+            auto p=&image[4*(y*W+x)];
+            for (int c=0;c<3;++c) p[c]+=int((255-p[c])*tint[c]*strength/255.f);
+        }
+    }
     void project(int index, Pose pose, Bytes &dst) const {
         const auto &src=frames[index];
         float angle=(pose.angle+.45f*std::sin(index*.26f))*.017453293f;
@@ -39,13 +46,46 @@ struct Test {
             p[3]=255;
         }
     }
-    bool run(Pose pose) const {
+    // Use a single fully accumulated image so temporal voting cannot hide
+    // a missing segment. A blue reflection raises the dark background much
+    // more than it raises already saturated LED cores.
+    bool reflectedChinaStill() const {
+        auto panel=scorePanelCreate(W,H,0);
+        Bytes input(W*H*4),still(input.size());
+        int count=0;
+        for (int i=0;i<scorePanelWindow;i++) {
+            project(i,{.72f,0,0},input);
+            count=scorePanelPush(panel,input.data(),W*4,nullptr,still.data());
+        }
+        scorePanelDestroy(panel);
+        bool ok=count==scorePanelWindow;
+        for (int side:{-1,0,1}) {
+            Bytes image=still;
+            if (side<0) blueReflection(image,0,W*4/10);
+            if (side>0) blueReflection(image,W*6/10,W);
+            ScorePanelReading scores[4]{};
+            scorePanelRead(image.data(),W,H,W*4,0,scores);
+            constexpr int expected[]={48,270,130,151};
+            printf("China still (%s)",side<0?"blue left":side>0?"blue right":"clear");
+            for (int j=0;j<4;j++) {
+                printf(" %d",scores[j].rect.width?scores[j].units:-9999);
+                ok &= scores[j].rect.width>0 && scores[j].units==expected[j];
+            }
+            puts("");
+        }
+        printf("China still reflection %s\n",ok?"PASS":"FAIL");
+        return ok;
+    }
+    bool run(Pose pose,int reflectionX=0,float strength=0) const {
         auto panel=scorePanelCreate(W,H,rex);
         Bytes input(W*H*4),out(input.size());
         int warm=0, pass=0, before=0,after=0,wrong=0,missing[4]={},inBounds=1;
         int consecutive=0,maxBefore=0,maxAfter=0;
         for(int i=0;i<(int)frames.size();i++){
             project(i,pose,input);
+            // Put the reflection on the flickering input to exercise both
+            // the frame accumulator and the final segment reader.
+            if (strength>0) blueReflection(input,reflectionX,reflectionX+W*4/10,strength);
             int count=scorePanelPush(panel,input.data(),W*4,nullptr,out.data());
             ScorePanelReading scores[4]={};
             if(count==scorePanelWindow)scorePanelRead(out.data(),W,H,W*4,rex,scores);
@@ -74,6 +114,10 @@ struct Test {
         // Report every miss. The regression check measures acquisition in each
         // time interval, including the changing far score on the REX display.
         bool ok=inBounds && maxBefore>=4 && (!rex || maxAfter>=4);
+        if (strength>0) {
+            ok &= wrong==0;
+            printf("Blue x=%d%% strength=%.1f ",reflectionX*100/W,strength);
+        }
         printf("%s %2.0f%% %+3.0f° depth %+.2f  ready %2d  four correct %2d (%2d+%2d)  "
                "wrong seats %2d  missing seats %2d %2d %2d %2d  best run %d/%d  %s\n",
                rex?"REX  ":"China",pose.scale*100,pose.angle,pose.depth,warm,pass,before,after,
@@ -91,6 +135,12 @@ int main(int argc,char** argv){
     while(fread(b.data(),1,b.size(),stdin)==b.size())fixture.frames.push_back(b);
     if(fixture.frames.size()!=(rex?53:66))return 2;
     bool ok=true;
+    if (rex) {
+        for (float strength:{.8f,1.f,1.2f})
+            for (int start:{1,3,5}) ok &= fixture.run({.72f,0,0},W*start/10,strength);
+    } else {
+        ok &= fixture.reflectedChinaStill();
+    }
     for(float scale:{.55f,.72f,.90f}){
         for(float angle:{0.f,12.f,-12.f}) ok &= fixture.run({scale,angle,0});
         ok &= fixture.run({scale,6,.14f});
